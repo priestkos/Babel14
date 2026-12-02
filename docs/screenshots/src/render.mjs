@@ -8,6 +8,8 @@ const pages = [
   ["02-settings-tab.html", "../02-settings-tab.png"],
   ["03-incoming-chat.html", "../03-incoming-chat.png"],
   ["04-babel-send-command.html", "../04-babel-send-command.png"],
+  ["05-model-picker.html", "../05-model-picker.png"],
+  ["06-custom-model-slug.html", "../06-custom-model-slug.png"],
 ];
 
 const browser = await chromium.launch();

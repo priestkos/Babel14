@@ -105,12 +105,12 @@ body {
 
 .label-hint { color: #c8c8c8; line-height: 1.45; margin-bottom: 8px; }
 
-.field-row { margin-bottom: 8px; }
+/* ImGui draws a widget's label to the RIGHT of the widget, not above it. */
+.field-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .field-label {
-  display: block;
-  color: #d0d0d0;
-  margin-bottom: 4px;
-  font-size: 12px;
+  color: #f0f0f0;
+  font-size: 13px;
+  white-space: nowrap;
 }
 .input, .input-multiline {
   background: #292929;
@@ -148,7 +148,35 @@ body {
   padding: 4px 10px;
   margin-top: 0;
 }
-.btn-primary { background: #4a6a9a; border-color: #6a8aba; }
+/* The window pushes no colours: every button uses the same stock colour. */
+.btn-primary { background: #404040; border-color: #606060; }
+
+/* Combo: frame plus the arrow button ImGui draws on its right edge. */
+.combo { position: relative; padding-right: 30px; white-space: nowrap; overflow: hidden; }
+.combo::after {
+  content: "\25BC";
+  position: absolute;
+  top: 0; right: 0; bottom: 0;
+  width: 24px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 9px;
+  color: #f0f0f0;
+  background: #404040;
+  border-left: 1px solid #505050;
+}
+.combo-popup {
+  position: absolute;
+  z-index: 50;
+  background: #1e1e1e;
+  border: 1px solid #505050;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  padding: 3px 0;
+  font-size: 12px;
+}
+.combo-popup div { padding: 2px 8px; white-space: nowrap; color: #f0f0f0; }
+.combo-popup div.sel { background: #3a3a3a; }
+.combo-popup div.hover { background: #4a4a4a; }
+.text-disabled { color: #888; }
 
 .status-ok { color: #f0f0f0; margin-top: 10px; line-height: 1.45; }
 .status-muted { color: #888; }

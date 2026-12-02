@@ -12,13 +12,13 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 
 - **Incoming** — foreign chat in watched channels is translated to your language as one follow-up line in the same channel, attributed to `(Babel) <sender>` so it cannot be mistaken for the player speaking. A reply that is just the original text (same language, model passed it through) is suppressed, so nothing is duplicated.
 - **Outgoing** — compose in the window or `/babel send <text>`; the translation goes to **local** chat as an `Echo` line, and from the window also to the clipboard for pasting into the game chat box.
-- **Any OpenAI-compatible endpoint** — OpenAI, DeepSeek, OpenRouter, or a local llama.cpp / LM Studio / KoboldCpp server.
+- **Any OpenAI-compatible endpoint** — anything that serves `POST {BaseUrl}/chat/completions`; the default is OpenRouter. OpenAI, DeepSeek or a local llama.cpp / LM Studio / KoboldCpp server should work the same way (not verified).
 
 ### What it is not meant to do
 
 - **It does not send chat for you.** Outgoing translations go to local `Echo` and the clipboard; you paste and send them yourself.
 - **It does not hide or replace the original line.** The translation is an extra line beside it.
-- **It does not send chat out without an API key.** With the key field empty, incoming lines are never sent to a model.
+- **It does not send incoming chat out without an API key.** With the key field empty, incoming lines are never sent to a model (an outgoing translation you ask for is still sent, without a Bearer header).
 - **It does not detect languages itself.** The model decides; the only local filter is the Latin-script skip (see Limits).
 
 ## Screenshots
@@ -31,10 +31,12 @@ Screenshots are mock-ups illustrating the UI, not captures from the live game.
 | ![Settings tab — LLM backend, languages, translate incoming chat, test connection](docs/screenshots/02-settings-tab.png) | **Settings tab** — Base URL, Model, API Key, Translate incoming into, known languages (+ Add / Remove), **Translate incoming chat** checkbox, **Test connection**. |
 | ![Incoming chat — (Babel) follow-up in the same channel](docs/screenshots/03-incoming-chat.png) | **Incoming translation** — foreign line in chat, then a single follow-up in the same channel as `(Babel) Sender: …` (not a duplicate of the original line). |
 | ![Slash command /babel send — local Echo output](docs/screenshots/04-babel-send-command.png) | **`/babel send`** — Japanese outgoing text translated to your first known language ≠ native, printed locally as Echo; **`/babel`** toggles the window (Dalamud main/config plugin buttons do the same). |
+| ![Model picker — presets with prices](docs/screenshots/05-model-picker.png) | **Model picker** — the preset list, each labelled with its USD price per 1M tokens (prompt / completion), `qwen/qwen3.7-flash` marked recommended, **Custom** last. |
+| ![Custom model slug field](docs/screenshots/06-custom-model-slug.png) | **Custom model** — picking Custom shows the `Model slug` field (holding the current id until you type) and its hint. |
 
 ### Mock-up video
 
-Same UI mock-ups as the screenshots above, sequenced in headless Chromium (~**15 s**, 1280×720) with on-screen beat labels and a gold **Mock-up** banner — **not a real in-game capture**.
+Same UI mock-ups as the screenshots above, sequenced into a ~**15 s** H.264 clip (1280×720): Translate tab, Settings with the model list open, an incoming `(Babel)` line and `/babel send`. On-screen beat labels and the gold **Mock-up** banner stay on throughout — **not a real in-game capture**.
 
 ![Mock-up walkthrough preview](docs/videos/mockup-walkthrough.gif)
 
@@ -50,6 +52,7 @@ Same UI mock-ups as the screenshots above, sequenced in headless Chromium (~**15
 | **`/babel send <text>`** — outgoing translate to first known language ≠ your language, local Echo | [04-babel-send-command.png](docs/screenshots/04-babel-send-command.png) |
 | **Translate incoming chat** (watched `XivChatType` channels) | [03-incoming-chat.png](docs/screenshots/03-incoming-chat.png); toggle in [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
 | **LLM backend** — Base URL, Model, API Key (password field; “API key is set…” hint) | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
+| **Model presets** with price labels; **Custom** → `Model slug` field | [05-model-picker.png](docs/screenshots/05-model-picker.png), [06-custom-model-slug.png](docs/screenshots/06-custom-model-slug.png) |
 | **Languages** — incoming target dropdown, known-language dropdown rows, **+ Add known language**, **Remove** | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
 | **Test connection** (fixed greeting; OK / Failed result text) | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
 | **Watched channels** list (config file only, no in-game UI) | README / config — not pictured |
