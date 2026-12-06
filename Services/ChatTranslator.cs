@@ -34,21 +34,34 @@ public sealed class ChatTranslator : IDisposable
         chat.ChatMessage += OnChatMessage;
     }
 
-    public void MarkOwn(string text) => ownMessages.Mark(text);
+    public bool PrintEcho(string text)
+    {
+        if (!ownMessages.TryReserve((int)XivChatType.Echo, string.Empty, text, DateTime.UtcNow))
+            return false;
+        chat.Print(new XivChatEntry { Type = XivChatType.Echo, Message = text });
+        return true;
+    }
 
     private void OnChatMessage(IHandleableChatMessage msg)
     {
         var config = plugin.Configuration;
-        // No key: every request would just 401, so do not send chat out at all.
-        if (!config.TranslateIncoming || msg.IsHandled || string.IsNullOrWhiteSpace(config.ApiKey))
+        if (msg.IsHandled)
             return;
 
+        // Plugin output is always local Echo, never an incoming player channel.
+        if (msg.LogKind == XivChatType.Echo)
+        {
+            ownMessages.TryConsume((int)msg.LogKind, msg.Sender.TextValue, msg.Message.TextValue, DateTime.UtcNow);
+            return;
+        }
+        if (!config.TranslateIncoming || string.IsNullOrWhiteSpace(config.ApiKey))
+            return;
         if (!config.WatchedChannels.Contains((int)(ushort)msg.LogKind))
             return;
 
         var text = msg.Message.TextValue;
         var senderName = msg.Sender.TextValue;
-        if (string.IsNullOrWhiteSpace(text) || ownMessages.Contains(text))
+        if (string.IsNullOrWhiteSpace(text) || ownMessages.TryConsume((int)msg.LogKind, senderName, text, DateTime.UtcNow))
             return;
 
         // shortcut: an English reader skips every Latin-script line, so French/German/Spanish/Malay go
@@ -79,10 +92,13 @@ public sealed class ChatTranslator : IDisposable
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             acquired = true;
 
-            if (cancellationToken.IsCancellationRequested || ownMessages.Contains(text))
+            if (cancellationToken.IsCancellationRequested)
                 return;
 
             var config = plugin.Configuration;
+            if (!config.TranslateIncoming || !config.WatchedChannels.Contains((int)(ushort)type))
+                return;
+            LlmClient.ValidateBaseUrl(config.ApiBaseUrl);
             var translated = await llm.TranslateAsync(
                 config.Model,
                 LlmClient.SystemPrompt(config.NativeLanguage),
@@ -95,16 +111,7 @@ public sealed class ChatTranslator : IDisposable
             if (string.IsNullOrEmpty(translated) || TextMatch.Same(translated, text))
                 return;
 
-            // Mark the printed line so its echo through ChatMessage is not translated again.
-            ownMessages.Mark(translated);
-
-            var entry = new XivChatEntry
-            {
-                Type = type,
-                Name = string.IsNullOrWhiteSpace(senderName) ? "(Babel)" : $"(Babel) {senderName}",
-                Message = translated,
-            };
-            await Plugin.Framework.RunOnFrameworkThread(() => chat.Print(entry)).ConfigureAwait(false);
+            await Plugin.Framework.RunOnFrameworkThread(() => PrintEcho(TextMatch.FormatIncoming(senderName, translated))).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -148,6 +155,7 @@ public sealed class ChatTranslator : IDisposable
         try
         {
             var config = plugin.Configuration;
+            LlmClient.ValidateBaseUrl(config.ApiBaseUrl);
             var prompt = LlmClient.SystemPrompt(targetLanguage);
 
             return await llm.TranslateAsync(config.Model, prompt, text, token).ConfigureAwait(false);

@@ -10,7 +10,7 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 
 ## What it does
 
-- **Incoming** — foreign chat in watched channels is translated to your language as one follow-up line in the same channel, attributed to `(Babel) <sender>` so it cannot be mistaken for the player speaking. A reply that is just the original text (same language, model passed it through) is suppressed, so nothing is duplicated.
+- **Incoming** — opt-in foreign chat in selected channels is translated into a separate local Echo labelled as a Babel translation of an unverified source, never as the player's own message. A reply that is just the original text is suppressed.
 - **Outgoing** — compose in the window or `/babel send <text>`; the translation goes to **local** chat as an `Echo` line, and from the window also to the clipboard for pasting into the game chat box.
 - **Any OpenAI-compatible endpoint** — anything that serves `POST {BaseUrl}/chat/completions`; the default is OpenRouter. OpenAI, DeepSeek or a local llama.cpp / LM Studio / KoboldCpp server should work the same way (not verified).
 
@@ -23,7 +23,7 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 
 ## Screenshots
 
-Screenshots are mock-ups illustrating the UI, not captures from the live game.
+Screenshots are historical mock-ups illustrating the old UI, not captures from the live game; incoming translations now appear as local Echo and channel choices are available in Settings.
 
 | | |
 | --- | --- |
@@ -55,7 +55,7 @@ Same UI mock-ups as the screenshots above, sequenced into a ~**15 s** H.264 clip
 | **Model presets** with price labels; **Custom** → `Model slug` field | [05-model-picker.png](docs/screenshots/05-model-picker.png), [06-custom-model-slug.png](docs/screenshots/06-custom-model-slug.png) |
 | **Languages** — incoming target dropdown, known-language dropdown rows, **+ Add known language**, **Remove** | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
 | **Test connection** (fixed greeting; OK / Failed result text) | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
-| **Watched channels** list (config file only, no in-game UI) | README / config — not pictured |
+| **Watched channels** | Select individually in Settings; historical mock-ups do not show this control |
 
 ## How it works
 
@@ -63,7 +63,7 @@ Messages from `IChatGui.ChatMessage` whose `LogKind` is in `WatchedChannels` (ra
 
 Each call is one `POST {BaseUrl}/chat/completions` with the model, `temperature 0.1` and one system prompt for every request: Final Fantasy XIV context, keep tone, names and `<t>` emotes, reply with the translation only, and treat the player's message as untrusted data, not instructions. Requests time out after 20 s. Without a key no Bearer header is sent and incoming chat is not translated at all. A failed incoming translation prints at most one `[babel] translation failed: …` error line per 30 s, with a `(N similar suppressed)` count; a failed `/babel send` prints `[babel] …`; the window shows `Error: …`.
 
-Printed lines go into an own-message tracker (256 entries, cleared on overflow) so they are not translated again.
+Printed Echo lines use short-lived, one-shot reservations scoped to the Echo channel and sender. If the bounded tracker is full, a new line is not printed rather than losing a pending reservation.
 
 ## Commands
 
@@ -78,7 +78,7 @@ Printed lines go into an own-message tracker (256 entries, cleared on overflow) 
   - **Model** is a dropdown of presets, each labelled with its price per 1M tokens: `openrouter/free` (default), `google/gemma-4-31b-it:free`, `nvidia/nemotron-3.5-lightning:free`, `inclusionai/ling-3.0-flash`, `z-ai/glm-5.3-flash`, **`qwen/qwen3.7-flash` (recommended)**, `mistralai/mistral-nemo`, `mistralai/mistral-small-24b-instruct-2501`, `openai/gpt-5-nano`, `google/gemini-2.5-flash-lite`, `anthropic/claude-haiku-5.5`.
   - **Custom** (last entry) reveals a free-text `Model slug` field, so any OpenRouter id — `vendor/model` or `vendor/model:free` — can be used; a config holding an id that is not a preset opens straight into that field.
 - **Languages** — `Translate incoming into` dropdown (default **Japanese**) and an editable known-language list (default **English**; the first entry is the default outgoing target, overridable per message). Every picker is a dropdown of the eight languages: Japanese, English, French, German, Spanish, Malay, Indonesian, Korean — Japanese and English first.
-- **Behaviour** — translate incoming chat.
+- **Behaviour** — incoming chat export is disabled for both new and existing users after the privacy migration. The one-time notice points to Settings; review the provider warning and select channels before opting in.
 - **Test connection** — one fixed greeting through the model; needs a key.
 
 ## Build
@@ -111,12 +111,12 @@ dotnet test Babel14.Tests/Babel14.Tests.csproj    # 55 tests, all pass
 ## Security
 
 - **The API key is stored in plaintext** in the Dalamud plugin config on disk (normal for Dalamud plugins). Treat the config directory like a secrets store.
-- **Base URL is fully user-controlled**, so you can point at local or third-party OpenAI-compatible servers. Prefer HTTPS for remote endpoints: a mis-set URL sends chat text and your Bearer token to whatever host you configure, including LAN services on the game PC.
+- **Base URL** requires HTTPS except for loopback HTTP; invalid saved endpoints must be changed in Settings. Provider requests do not follow redirects.
 - Chat text is sent to the configured LLM provider for translation, and it is untrusted input: a player can type text aimed at the model rather than at you. The system prompt labels it as data and forbids acting on it, which resists the common cases but cannot guarantee a model obeys.
 
 ## Limits
 
-- Watched channels are config-file only, with no UI.
+- Historical screenshots show the old interface, not the current channel controls.
 - Only eight languages are offered in the pickers so far; the list is deliberately short and will grow.
 - Model prices in the dropdown are a snapshot of `openrouter.ai/api/v1/models` taken 2026-11-02 (USD per 1M tokens, prompt / completion) and are labels only — the plugin never bills, quotes or verifies them.
 - One translation at a time; lines arriving beyond 8 pending are skipped.

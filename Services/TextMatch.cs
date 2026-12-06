@@ -9,6 +9,13 @@ namespace Babel14.Services;
 /// </summary>
 public static class TextMatch
 {
+    public static string FormatIncoming(string sender, string text)
+    {
+        var safeSender = sender.Length > 100 ? sender[..100] : sender;
+        var safeText = text.Length > 500 ? text[..500] : text;
+        return $"[Babel translation; unverified source: {safeSender}] {safeText}";
+    }
+
     public static bool Same(string left, string right) =>
         Normalise(left) is { Length: > 0 } a && a == Normalise(right);
 
