@@ -10,6 +10,14 @@ namespace Babel14.Tests;
 /// </summary>
 public class TextMatchTests
 {
+    [Fact]
+    public void IncomingTranslationIsLabelledUnverifiedAndBounded()
+    {
+        var line = TextMatch.FormatIncoming("Alice", new string('x', 1000));
+        Assert.StartsWith("[Babel translation; unverified source: Alice] ", line);
+        Assert.DoesNotContain(new string('x', 501), line);
+    }
+
     [Theory]
     [InlineData("heyo you two! Just in time to see the show.", "\"heyo you two! Just in time to see the show.\"")]
     [InlineData("heyo you two!", "Heyo you two!")]

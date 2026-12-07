@@ -6,55 +6,28 @@ namespace Babel14.Tests;
 public class OwnMessageTrackerTests
 {
     [Fact]
-    public void Contains_does_not_insert()
+    public void FullTrackerRejectsNewReservationsWithoutLosingPendingEchoes()
     {
-        var tracker = new OwnMessageTracker();
-        Assert.False(tracker.Contains("hello"));
-        Assert.False(tracker.Contains("hello"));
-        Assert.Equal(0, tracker.Count);
-    }
-
-    [Fact]
-    public void Mark_then_Contains()
-    {
-        var tracker = new OwnMessageTracker();
-        tracker.Mark("hello");
-        Assert.True(tracker.Contains("hello"));
-        Assert.False(tracker.Contains("HELLO"));
-    }
-
-    [Fact]
-    public void Duplicate_foreign_lines_are_not_auto_owned()
-    {
-        var tracker = new OwnMessageTracker();
-        Assert.False(tracker.Contains("gg"));
-        Assert.False(tracker.Contains("gg"));
-        tracker.Mark("gg");
-        Assert.True(tracker.Contains("gg"));
-    }
-
-    [Fact]
-    public void Clear_on_overflow_keeps_latest_mark()
-    {
+        var now = DateTime.UtcNow;
         var tracker = new OwnMessageTracker(maxEntries: 2);
-        tracker.Mark("a");
-        tracker.Mark("b");
-        tracker.Mark("c"); // overflow → clear → re-mark c
-
-        Assert.True(tracker.Contains("c"));
-        Assert.False(tracker.Contains("a"));
-        Assert.False(tracker.Contains("b"));
-        Assert.Equal(1, tracker.Count);
+        Assert.True(tracker.TryReserve(1, "Babel", "a", now));
+        Assert.True(tracker.TryReserve(1, "Babel", "b", now));
+        Assert.False(tracker.TryReserve(1, "Babel", "c", now));
+        Assert.True(tracker.TryConsume(1, "Babel", "a", now));
+        Assert.True(tracker.TryConsume(1, "Babel", "b", now));
     }
 
     [Fact]
-    public void Mark_ignores_null_and_empty()
+    public void EchoConsumptionIsScopedCountedAndExpires()
     {
+        var now = DateTime.UtcNow;
         var tracker = new OwnMessageTracker();
-        tracker.Mark(null);
-        tracker.Mark("");
-        tracker.Mark("ok");
-        Assert.Equal(1, tracker.Count);
-        Assert.True(tracker.Contains("ok"));
+        Assert.True(tracker.TryReserve(1, "Babel", "hello", now));
+        Assert.False(tracker.TryConsume(1, "Other", "hello", now));
+        Assert.False(tracker.TryConsume(2, "Babel", "hello", now));
+        Assert.True(tracker.TryConsume(1, "Babel", "hello", now));
+        Assert.False(tracker.TryConsume(1, "Babel", "hello", now));
+        Assert.True(tracker.TryReserve(1, "Babel", "hello", now));
+        Assert.False(tracker.TryConsume(1, "Babel", "hello", now.AddMinutes(1)));
     }
 }

@@ -18,6 +18,7 @@
 
   <!-- Link pure helpers so tests do not need the Dalamud SDK. -->
   <ItemGroup>
+    <Compile Include="..\Configuration.cs" Link="Configuration.cs" />
     <Compile Include="..\Services\OwnMessageTracker.cs" Link="OwnMessageTracker.cs" />
     <Compile Include="..\Services\LlmClient.cs" Link="LlmClient.cs" />
     <Compile Include="..\Services\TextMatch.cs" Link="TextMatch.cs" />

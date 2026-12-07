@@ -25,7 +25,7 @@ public sealed class LlmClient : IDisposable
     // The handler parameter lets offline tests stub the HTTP layer.
     public LlmClient(HttpMessageHandler? handler = null)
     {
-        http = handler == null ? new HttpClient() : new HttpClient(handler);
+        http = handler == null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) : new HttpClient(handler);
         http.Timeout = TimeSpan.FromSeconds(20);
     }
 
@@ -35,11 +35,22 @@ public sealed class LlmClient : IDisposable
         if (string.IsNullOrWhiteSpace(root))
             root = "https://openrouter.ai/api/v1";
 
+        ValidateBaseUrl(root);
         lock (gate)
         {
             this.baseUrl = root;
             this.apiKey = apiKey ?? string.Empty;
         }
+    }
+
+    public static void ValidateBaseUrl(string root)
+    {
+        if (!Uri.TryCreate(root, UriKind.Absolute, out var uri)
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
+            throw new ArgumentException("Base URL must use HTTPS, except for loopback HTTP.");
     }
 
     public static string SystemPrompt(string targetLanguage) =>
@@ -72,6 +83,7 @@ public sealed class LlmClient : IDisposable
             key = apiKey;
         }
 
+        ValidateBaseUrl(root);
         var payload = new
         {
             model,

@@ -26,6 +26,8 @@ public class BabelWindow : Window, IDisposable
     private string testResult = string.Empty;
     private bool testing;
     private bool customModel;
+    private string? baseUrlBuffer;
+    private string baseUrlError = string.Empty;
 
     public BabelWindow(Plugin plugin, IPluginLog log) : base("Babel##BabelMainWindow")
     {
@@ -46,6 +48,16 @@ public class BabelWindow : Window, IDisposable
 
     public override void Draw()
     {
+        if (plugin.Configuration.ShowPrivacyNotice)
+        {
+            ImGui.TextWrapped("Automatic incoming chat translation is now off. To re-enable it, open Settings, review the provider privacy warning and watched channels, then enable Translate incoming chat.");
+            if (ImGui.Button("Dismiss notice"))
+            {
+                plugin.Configuration.ShowPrivacyNotice = false;
+                plugin.Configuration.Save();
+            }
+            ImGui.Separator();
+        }
         if (!ImGui.BeginTabBar("##babelTabs"))
             return;
 
@@ -107,23 +119,18 @@ public class BabelWindow : Window, IDisposable
 
             var translated = await plugin.Translator.TranslateOutgoingAsync(sent.Trim(), target)
                 .ConfigureAwait(false);
-            plugin.Translator.MarkOwn(translated);
-
+            var printed = false;
             // Chat and ImGui must be touched on the framework/UI thread.
             await Plugin.Framework.Run(() =>
             {
-                Plugin.ChatGui.Print(new XivChatEntry
-                {
-                    Type = XivChatType.Echo,
-                    Message = translated,
-                });
+                printed = plugin.Translator.PrintEcho(translated);
                 ImGui.SetClipboardText(translated);
                 // Keep anything typed while the translation was running.
                 if (outgoingText == sent)
                     outgoingText = string.Empty;
             }).ConfigureAwait(false);
 
-            sendStatus = $"Copied to clipboard & printed locally: {translated}";
+            sendStatus = printed ? $"Copied to clipboard & printed locally: {translated}" : $"Copied to clipboard; local echo unavailable: {translated}";
         }
         catch (OperationCanceledException)
         {
@@ -148,13 +155,24 @@ public class BabelWindow : Window, IDisposable
         ImGui.Text("LLM backend (OpenAI-compatible chat completions)");
         ImGui.Spacing();
 
-        var baseUrl = config.ApiBaseUrl;
+        var baseUrl = baseUrlBuffer ?? config.ApiBaseUrl;
         ImGui.SetNextItemWidth(320);
         if (ImGui.InputText("Base URL", ref baseUrl, 256))
         {
-            config.ApiBaseUrl = baseUrl.TrimEnd('/');
-            dirty = true;
+            baseUrlBuffer = baseUrl;
+            try
+            {
+                LlmClient.ValidateBaseUrl(baseUrl.TrimEnd('/'));
+                config.ApiBaseUrl = baseUrl.TrimEnd('/');
+                baseUrlError = string.Empty;
+                dirty = true;
+            }
+            catch (ArgumentException ex) { baseUrlError = ex.Message; }
         }
+        try { LlmClient.ValidateBaseUrl(config.ApiBaseUrl); }
+        catch (ArgumentException ex) { baseUrlError = ex.Message; }
+        if (!string.IsNullOrEmpty(baseUrlError))
+            ImGui.TextWrapped(baseUrlError);
 
         var pick = customModel || Models.IndexOf(config.Model) < 0
             ? Models.CustomIndex
@@ -242,11 +260,24 @@ public class BabelWindow : Window, IDisposable
         ImGui.Separator();
         ImGui.Spacing();
 
+        ImGui.TextWrapped("When enabled, messages from selected channels, including private and group chat, are sent to the configured LLM provider. The provider may retain or process them under its privacy policy.");
         var translateIncoming = config.TranslateIncoming;
         if (ImGui.Checkbox("Translate incoming chat", ref translateIncoming))
         {
             config.TranslateIncoming = translateIncoming;
             dirty = true;
+        }
+
+        ImGui.Text("Watched channels");
+        foreach (var channel in Configuration.DefaultChannels())
+        {
+            var watched = config.WatchedChannels.Contains(channel);
+            if (ImGui.Checkbox($"{(XivChatType)channel}##channel{channel}", ref watched))
+            {
+                if (watched) config.WatchedChannels.Add(channel);
+                else config.WatchedChannels.RemoveAll(value => value == channel);
+                dirty = true;
+            }
         }
 
         ImGui.Spacing();
@@ -261,7 +292,8 @@ public class BabelWindow : Window, IDisposable
 
         if (dirty)
         {
-            plugin.Llm.Configure(config.ApiBaseUrl, config.ApiKey);
+            try { plugin.Llm.Configure(config.ApiBaseUrl, config.ApiKey); }
+            catch (ArgumentException ex) { baseUrlError = ex.Message; }
             config.Save();
         }
     }

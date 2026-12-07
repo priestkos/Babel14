@@ -32,19 +32,19 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-        // v1 saved mislabelled channel ids (and duplicated them); the list has no UI, so it only ever held defaults.
-        if (Configuration.Version < 2)
-        {
-            Configuration.WatchedChannels = Configuration.DefaultChannels();
-            Configuration.Version = 2;
+        var priorVersion = Configuration.Version;
+        Configuration.Migrate();
+        if (priorVersion != Configuration.Version)
             Configuration.Save();
-        }
 
         Llm = new LlmClient();
-        Llm.Configure(Configuration.ApiBaseUrl, Configuration.ApiKey);
+        try { Llm.Configure(Configuration.ApiBaseUrl, Configuration.ApiKey); }
+        catch (ArgumentException ex) { Log.Warning($"Babel: {ex.Message} Update the Base URL in settings."); }
         Translator = new ChatTranslator(this, Llm, ChatGui, Log);
 
         window = new BabelWindow(this, Log);
+        if (Configuration.ShowPrivacyNotice)
+            window.IsOpen = true;
         WindowSystem.AddWindow(window);
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
@@ -103,13 +103,11 @@ public sealed class Plugin : IDalamudPlugin
                 target = other;
 
             var translated = await Translator.TranslateOutgoingAsync(text, target).ConfigureAwait(false);
-            Translator.MarkOwn(translated);
-
-            await Framework.RunOnFrameworkThread(() => ChatGui.Print(new XivChatEntry
+            await Framework.RunOnFrameworkThread(() =>
             {
-                Type = XivChatType.Echo,
-                Message = translated,
-            })).ConfigureAwait(false);
+                if (!Translator.PrintEcho(translated))
+                    ChatGui.PrintError("[babel] Local echo unavailable; please try again.");
+            }).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

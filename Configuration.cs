@@ -10,7 +10,7 @@ namespace Babel14;
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; }
 
     // --- LLM backend ---
     /// <summary>Base URL of an OpenAI-compatible chat completions endpoint.</summary>
@@ -33,7 +33,7 @@ public class Configuration : IPluginConfiguration
     public List<string> KnownLanguages { get; set; } = new() { Languages.DefaultKnown };
 
     /// <summary>Translate incoming chat messages.</summary>
-    public bool TranslateIncoming { get; set; } = true;
+    public bool TranslateIncoming { get; set; } = false;
 
     /// <summary>Chat channel IDs (XivChatType raw values) to watch for incoming messages.</summary>
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
@@ -50,6 +50,20 @@ public class Configuration : IPluginConfiguration
         (int)XivChatType.CrossLinkShell4, (int)XivChatType.CrossLinkShell5, (int)XivChatType.CrossLinkShell6,
         (int)XivChatType.CrossLinkShell7, (int)XivChatType.CrossLinkShell8,
     };
+
+    public bool ShowPrivacyNotice { get; set; } = true;
+
+    public void Migrate()
+    {
+        if (Version < 2)
+            WatchedChannels = DefaultChannels();
+        if (Version < 3)
+        {
+            TranslateIncoming = false;
+            ShowPrivacyNotice = true;
+            Version = 3;
+        }
+    }
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

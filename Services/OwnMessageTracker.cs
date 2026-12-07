@@ -1,36 +1,39 @@
-using System.Collections.Concurrent;
+using System;
+using System.Collections.Generic;
 
 namespace Babel14.Services;
 
-/// <summary>
-/// Tracks texts we emitted (or otherwise own) so ChatMessage handlers can ignore them.
-/// Lookup never inserts; only <see cref="Mark"/> does.
-/// </summary>
+/// <summary>Bounded, one-shot echo reservations scoped to channel and sender.</summary>
 public sealed class OwnMessageTracker
 {
-    private readonly ConcurrentDictionary<string, byte> owned = new();
+    private readonly object gate = new();
+    private readonly List<(int Channel, string Sender, string Text, DateTime Expires)> entries = new();
     private readonly int maxEntries;
+    private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(15);
 
-    public OwnMessageTracker(int maxEntries = 256)
+    public OwnMessageTracker(int maxEntries = 256) => this.maxEntries = maxEntries > 0 ? maxEntries : 256;
+
+    public bool TryReserve(int channel, string sender, string text, DateTime now)
     {
-        this.maxEntries = maxEntries > 0 ? maxEntries : 256;
+        if (string.IsNullOrEmpty(text)) return false;
+        lock (gate)
+        {
+            entries.RemoveAll(entry => entry.Expires <= now);
+            if (entries.Count >= maxEntries) return false;
+            entries.Add((channel, sender, text, now + Lifetime));
+            return true;
+        }
     }
 
-    public int Count => owned.Count;
-
-    public bool Contains(string? text) =>
-        !string.IsNullOrEmpty(text) && owned.ContainsKey(text);
-
-    public void Mark(string? text)
+    public bool TryConsume(int channel, string sender, string text, DateTime now)
     {
-        if (string.IsNullOrEmpty(text))
-            return;
-
-        owned[text] = 0;
-        if (owned.Count <= maxEntries)
-            return;
-
-        owned.Clear();
-        owned[text] = 0;
+        lock (gate)
+        {
+            entries.RemoveAll(entry => entry.Expires <= now);
+            var index = entries.FindIndex(entry => entry.Channel == channel && entry.Sender == sender && entry.Text == text);
+            if (index < 0) return false;
+            entries.RemoveAt(index);
+            return true;
+        }
     }
 }

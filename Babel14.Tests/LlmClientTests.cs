@@ -18,6 +18,27 @@ public class LlmClientTests
             Content = new StringContent(body),
         })));
 
+    [Theory]
+    [InlineData("http://example.com/v1")]
+    [InlineData("http://192.168.1.1/v1")]
+    [InlineData("ftp://localhost/v1")]
+    public void RemotePlaintextAndNonHttpEndpointsAreRejected(string url)
+    {
+        using var llm = Client("{}");
+        Assert.Throws<ArgumentException>(() => llm.Configure(url, "key"));
+    }
+
+    [Theory]
+    [InlineData("https://example.com/v1")]
+    [InlineData("http://127.0.0.1:8000/v1")]
+    [InlineData("http://[::1]:8000/v1")]
+    [InlineData("http://localhost:8000/v1")]
+    public void SecureAndLoopbackEndpointsAreAccepted(string url)
+    {
+        using var llm = Client("{}");
+        llm.Configure(url, "key");
+    }
+
     [Fact]
     public async Task OkBodyReturnsTrimmedContent()
     {
