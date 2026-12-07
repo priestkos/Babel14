@@ -64,6 +64,11 @@ public sealed class ChatTranslator : IDisposable
         if (string.IsNullOrWhiteSpace(text) || ownMessages.TryConsume((int)msg.LogKind, senderName, text, DateTime.UtcNow))
             return;
 
+        // The user's own lines (e.g. a pasted outgoing translation) come back on the watched
+        // channel; never send them to the model again.
+        if (TextMatch.IsLocalPlayer(senderName, Plugin.ObjectTable.LocalPlayer?.Name.TextValue))
+            return;
+
         // shortcut: an English reader skips every Latin-script line, so French/German/Spanish/Malay go
         // untranslated too (user's choice); upgrade to a language detector if those are ever wanted.
         if (string.Equals(config.NativeLanguage, "English", StringComparison.OrdinalIgnoreCase) && TextMatch.IsLatinOnly(text))

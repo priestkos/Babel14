@@ -10,7 +10,7 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 
 ## What it does
 
-- **Incoming** — opt-in foreign chat in selected channels is translated into a separate local Echo labelled as a Babel translation of an unverified source, never as the player's own message. A reply that is just the original text is suppressed.
+- **Incoming** — opt-in foreign chat in selected channels is translated into a separate local Echo labelled as a Babel translation of an unverified source, never as the player's own message. A reply that is just the original text is suppressed. Lines your own character sends (such as a pasted outgoing translation) are never sent for translation.
 - **Outgoing** — compose in the window or `/babel send <text>`; the translation goes to **local** chat as an `Echo` line, and from the window also to the clipboard for pasting into the game chat box.
 - **Any OpenAI-compatible endpoint** — anything that serves `POST {BaseUrl}/chat/completions`; the default is OpenRouter. OpenAI, DeepSeek or a local llama.cpp / LM Studio / KoboldCpp server should work the same way (not verified).
 

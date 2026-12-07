@@ -16,6 +16,26 @@ public static class TextMatch
         return $"[Babel translation; unverified source: {safeSender}] {safeText}";
     }
 
+    /// <summary>
+    /// True when a chat sender is the logged-in character. The game prefixes party lines with a
+    /// private-use slot glyph, so those are dropped before comparing. No local name (logged out)
+    /// means nothing matches.
+    /// </summary>
+    public static bool IsLocalPlayer(string sender, string? localPlayerName)
+    {
+        if (string.IsNullOrWhiteSpace(localPlayerName))
+            return false;
+
+        var sb = new StringBuilder(sender.Length);
+        foreach (var c in sender)
+        {
+            if (c is < '\uE000' or > '\uF8FF')
+                sb.Append(c);
+        }
+
+        return string.Equals(sb.ToString().Trim(), localPlayerName.Trim(), System.StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool Same(string left, string right) =>
         Normalise(left) is { Length: > 0 } a && a == Normalise(right);
 
