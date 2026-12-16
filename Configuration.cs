@@ -53,6 +53,21 @@ public class Configuration : IPluginConfiguration
 
     public bool ShowPrivacyNotice { get; set; } = true;
 
+    /// <summary>The register outgoing translations are written in. Incoming chat always keeps the speaker's tone.</summary>
+    public Tone OutgoingTone { get; set; } = Tone.Casual;
+
+    /// <summary>Answer common chat lines from the built-in phrasebook, and pass game terms to the model.</summary>
+    public bool UsePhrasebook { get; set; } = true;
+
+    /// <summary>Remember model replies (saved on this PC) so a repeated line costs no second request.</summary>
+    public bool UseMemory { get; set; } = true;
+
+    /// <summary>Hand incoming translations to the Discord Bridge plugin (its "ipc" chat type). Off by default.</summary>
+    public bool RelayIncomingToDiscord { get; set; }
+
+    /// <summary>Hand your own outgoing translations to the Discord Bridge plugin. Off by default.</summary>
+    public bool RelayOutgoingToDiscord { get; set; }
+
     public void Migrate()
     {
         if (Version < 2)
@@ -63,6 +78,10 @@ public class Configuration : IPluginConfiguration
             ShowPrivacyNotice = true;
             Version = 3;
         }
+
+        // A hand-edited or future value the picker does not offer reads as the default.
+        if (!Enum.IsDefined(typeof(Tone), OutgoingTone))
+            OutgoingTone = Tone.Casual;
     }
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);

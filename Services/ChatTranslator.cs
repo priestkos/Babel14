@@ -7,32 +7,56 @@ using Dalamud.Plugin.Services;
 
 namespace Babel14.Services;
 
+/// <summary>Where a translation came from: the built-in phrasebook, the memory of earlier replies, or a model request.</summary>
+public enum TranslationSource
+{
+    Phrasebook,
+    Memory,
+    Model,
+}
+
+public readonly record struct Translation(string Text, TranslationSource From);
+
 /// <summary>
 /// Watches incoming chat and translates foreign messages via the LLM,
 /// printing the result as a follow-up line. Outgoing translation is exposed for the window/command.
+/// Every translation is looked up in the phrasebook and the memory first, so a common or repeated line costs
+/// no request; replies from the model are remembered.
 /// </summary>
 public sealed class ChatTranslator : IDisposable
 {
+    private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(30);
+
     private readonly Plugin plugin;
     private readonly LlmClient llm;
     private readonly IChatGui chat;
     private readonly IPluginLog log;
+    private readonly TranslationMemory memory;
+    private readonly DiscordRelay relay;
     private readonly OwnMessageTracker ownMessages = new();
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly CancellationTokenSource lifetime = new();
     private readonly ErrorThrottle errorThrottle = new(TimeSpan.FromSeconds(30));
+    private readonly object saveGate = new();
+    private DateTime lastSaveUtc = DateTime.UtcNow;
     private int pendingIncoming;
     private const int MaxPendingIncoming = 8;
 
-    public ChatTranslator(Plugin plugin, LlmClient llm, IChatGui chat, IPluginLog log)
+    public ChatTranslator(Plugin plugin, LlmClient llm, IChatGui chat, IPluginLog log, TranslationMemory memory, DiscordRelay relay)
     {
         this.plugin = plugin;
         this.llm = llm;
         this.chat = chat;
         this.log = log;
+        this.memory = memory;
+        this.relay = relay;
 
         chat.ChatMessage += OnChatMessage;
     }
+
+    public TranslationMemory Memory => memory;
+
+    public DiscordRelay Relay => relay;
 
     public bool PrintEcho(string text)
     {
@@ -40,6 +64,17 @@ public sealed class ChatTranslator : IDisposable
             return false;
         chat.Print(new XivChatEntry { Type = XivChatType.Echo, Message = text });
         return true;
+    }
+
+    /// <summary>A translation with no request: the phrasebook first, then the memory. Null when neither has it.</summary>
+    public Translation? Cached(string text, string targetLanguage, Tone? tone)
+    {
+        var config = plugin.Configuration;
+        if (config.UsePhrasebook && PhraseBook.Lookup(text, targetLanguage, tone) is { } phrase)
+            return new Translation(phrase, TranslationSource.Phrasebook);
+        if (config.UseMemory && memory.Lookup(text, targetLanguage, tone, DateTimeOffset.UtcNow) is { } remembered)
+            return new Translation(remembered, TranslationSource.Memory);
+        return null;
     }
 
     private void OnChatMessage(IHandleableChatMessage msg)
@@ -54,7 +89,7 @@ public sealed class ChatTranslator : IDisposable
             ownMessages.TryConsume((int)msg.LogKind, msg.Sender.TextValue, msg.Message.TextValue, DateTime.UtcNow);
             return;
         }
-        if (!config.TranslateIncoming || string.IsNullOrWhiteSpace(config.ApiKey))
+        if (!config.TranslateIncoming)
             return;
         if (!config.WatchedChannels.Contains((int)(ushort)msg.LogKind))
             return;
@@ -74,15 +109,44 @@ public sealed class ChatTranslator : IDisposable
         if (string.Equals(config.NativeLanguage, "English", StringComparison.OrdinalIgnoreCase) && TextMatch.IsLatinOnly(text))
             return;
 
+        var type = msg.LogKind;
+
+        // A phrasebook or memory hit is answered here, on the framework thread, with no request.
+        try
+        {
+            if (Cached(text, config.NativeLanguage, null) is { } hit)
+            {
+                if (!TextMatch.Same(hit.Text, text))
+                    DeliverIncoming(type, senderName, text, hit.Text);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Babel: phrasebook/memory lookup failed");
+        }
+
+        // No key: every request would just 401, so do not send chat out at all.
+        if (string.IsNullOrWhiteSpace(config.ApiKey))
+            return;
+
         if (Volatile.Read(ref pendingIncoming) >= MaxPendingIncoming)
             return;
 
         // Copy locals so they can cross into the background task; the message object
         // is only valid during this callback.
-        var type = msg.LogKind;
         var token = lifetime.Token;
         Interlocked.Increment(ref pendingIncoming);
         _ = Task.Run(() => TranslateIncomingAsync(type, senderName, text, token));
+    }
+
+    /// <summary>Prints an incoming translation locally and, when switched on, hands it to Discord Bridge.</summary>
+    private void DeliverIncoming(XivChatType type, string senderName, string original, string translated)
+    {
+        PrintEcho(TextMatch.FormatIncoming(senderName, translated));
+        var config = plugin.Configuration;
+        if (config.RelayIncomingToDiscord)
+            relay.Send(DiscordFormat.Incoming(DiscordFormat.ChannelName((int)(ushort)type), senderName, translated, original));
     }
 
     private async Task TranslateIncomingAsync(
@@ -103,20 +167,15 @@ public sealed class ChatTranslator : IDisposable
             var config = plugin.Configuration;
             if (!config.TranslateIncoming || !config.WatchedChannels.Contains((int)(ushort)type))
                 return;
-            LlmClient.ValidateBaseUrl(config.ApiBaseUrl);
-            var translated = await llm.TranslateAsync(
-                config.Model,
-                LlmClient.SystemPrompt(config.NativeLanguage),
-                text,
-                cancellationToken).ConfigureAwait(false);
+            var result = await TranslateCoreAsync(text, config.NativeLanguage, null, cancellationToken).ConfigureAwait(false);
 
             if (cancellationToken.IsCancellationRequested)
                 return;
 
-            if (string.IsNullOrEmpty(translated) || TextMatch.Same(translated, text))
+            if (string.IsNullOrEmpty(result.Text) || TextMatch.Same(result.Text, text))
                 return;
 
-            await Plugin.Framework.RunOnFrameworkThread(() => PrintEcho(TextMatch.FormatIncoming(senderName, translated))).ConfigureAwait(false);
+            await Plugin.Framework.RunOnFrameworkThread(() => DeliverIncoming(type, senderName, text, result.Text)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -147,10 +206,39 @@ public sealed class ChatTranslator : IDisposable
         }
     }
 
-    /// <summary>Translate text for outgoing chat into the target language.</summary>
-    public async Task<string> TranslateOutgoingAsync(
+    /// <summary>Phrasebook, then memory, then one model request (with the glossary terms the line contains).</summary>
+    private async Task<Translation> TranslateCoreAsync(string text, string targetLanguage, Tone? tone, CancellationToken token)
+    {
+        if (Cached(text, targetLanguage, tone) is { } hit)
+            return hit;
+
+        var config = plugin.Configuration;
+        LlmClient.ValidateBaseUrl(config.ApiBaseUrl);
+        var glossary = config.UsePhrasebook ? PhraseBook.GlossaryFor(text, targetLanguage) : null;
+        var translated = await llm.TranslateAsync(config.Model, LlmClient.SystemPrompt(targetLanguage, tone, glossary), text, token)
+            .ConfigureAwait(false);
+
+        if (config.UseMemory && !TextMatch.Same(translated, text) && memory.Remember(text, targetLanguage, tone, translated, DateTimeOffset.UtcNow))
+            SaveMemorySoon();
+
+        return new Translation(translated, TranslationSource.Model);
+    }
+
+    private void SaveMemorySoon()
+    {
+        lock (saveGate)
+        {
+            if (DateTime.UtcNow - lastSaveUtc < SaveEvery) return;
+            lastSaveUtc = DateTime.UtcNow;
+            memory.Save();
+        }
+    }
+
+    /// <summary>Translate text for outgoing chat into the target language, in the chosen register.</summary>
+    public async Task<Translation> TranslateOutgoingAsync(
         string text,
         string targetLanguage,
+        Tone tone,
         CancellationToken cancellationToken = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellationToken);
@@ -159,11 +247,7 @@ public sealed class ChatTranslator : IDisposable
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var config = plugin.Configuration;
-            LlmClient.ValidateBaseUrl(config.ApiBaseUrl);
-            var prompt = LlmClient.SystemPrompt(targetLanguage);
-
-            return await llm.TranslateAsync(config.Model, prompt, text, token).ConfigureAwait(false);
+            return await TranslateCoreAsync(text, targetLanguage, tone, token).ConfigureAwait(false);
         }
         finally
         {
@@ -172,11 +256,22 @@ public sealed class ChatTranslator : IDisposable
         }
     }
 
+    /// <summary>Your own translation, printed locally and (when switched on) sent to Discord. Framework thread only.</summary>
+    public bool PublishOutgoing(string original, string targetLanguage, string translated)
+    {
+        var printed = PrintEcho(translated);
+        if (plugin.Configuration.RelayOutgoingToDiscord)
+            relay.Send(DiscordFormat.Outgoing(targetLanguage, translated, original));
+        return printed;
+    }
+
     public void Dispose()
     {
         chat.ChatMessage -= OnChatMessage;
         lifetime.Cancel();
         lifetime.Dispose();
         gate.Dispose();
+        lock (saveGate)
+            memory.Save();
     }
 }

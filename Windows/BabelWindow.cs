@@ -87,6 +87,16 @@ public class BabelWindow : Window, IDisposable
         if (ImGui.Combo("Target language", ref targetIndex, Languages.All))
             targetLanguage = Languages.All[targetIndex];
 
+        var toneIndex = Tones.IndexOf(plugin.Configuration.OutgoingTone);
+        ImGui.SetNextItemWidth(220);
+        if (ImGui.Combo("Tone", ref toneIndex, Tones.Labels))
+        {
+            plugin.Configuration.OutgoingTone = Tones.All[toneIndex];
+            plugin.Configuration.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("How your translation reads. Casual is party chat; Polite and Serious are conversation; Official suits FC notices and event posts; Formal is respectful keigo. Incoming chat always keeps the speaker's own tone.");
+
         ImGui.Spacing();
         var message = outgoingText;
         var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CtrlEnterForNewLine;
@@ -117,20 +127,27 @@ public class BabelWindow : Window, IDisposable
         {
             var target = string.IsNullOrWhiteSpace(targetLanguage) ? FirstKnownLanguage() : targetLanguage.Trim();
 
-            var translated = await plugin.Translator.TranslateOutgoingAsync(sent.Trim(), target)
+            var result = await plugin.Translator.TranslateOutgoingAsync(sent.Trim(), target, plugin.Configuration.OutgoingTone)
                 .ConfigureAwait(false);
+            var translated = result.Text;
             var printed = false;
             // Chat and ImGui must be touched on the framework/UI thread.
             await Plugin.Framework.Run(() =>
             {
-                printed = plugin.Translator.PrintEcho(translated);
+                printed = plugin.Translator.PublishOutgoing(sent.Trim(), target, translated);
                 ImGui.SetClipboardText(translated);
                 // Keep anything typed while the translation was running.
                 if (outgoingText == sent)
                     outgoingText = string.Empty;
             }).ConfigureAwait(false);
 
-            sendStatus = printed ? $"Copied to clipboard & printed locally: {translated}" : $"Copied to clipboard; local echo unavailable: {translated}";
+            var from = result.From switch
+            {
+                TranslationSource.Phrasebook => " (phrasebook, no request)",
+                TranslationSource.Memory => " (remembered, no request)",
+                _ => string.Empty,
+            };
+            sendStatus = printed ? $"Copied to clipboard & printed locally{from}: {translated}" : $"Copied to clipboard{from}; local echo unavailable: {translated}";
         }
         catch (OperationCanceledException)
         {
@@ -279,6 +296,64 @@ public class BabelWindow : Window, IDisposable
                 dirty = true;
             }
         }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Text("Phrasebook and memory (fewer requests)");
+        ImGui.Spacing();
+
+        var usePhrasebook = config.UsePhrasebook;
+        if (ImGui.Checkbox($"Built-in phrasebook ({PhraseBook.Count} common lines)", ref usePhrasebook))
+        {
+            config.UsePhrasebook = usePhrasebook;
+            dirty = true;
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Lines like \"よろしくお願いします\" or \"thanks for the party\" are answered without a request. Game terms in longer lines (零式, 頭割り, tank swap...) are passed to the model so they come out the same every time. Japanese and English only.");
+
+        var useMemory = config.UseMemory;
+        var memory = plugin.Translator.Memory;
+        if (ImGui.Checkbox($"Remember translations ({memory.Count} saved, {memory.HitsThisSession} reused this session)", ref useMemory))
+        {
+            config.UseMemory = useMemory;
+            dirty = true;
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip($"Every reply from the model is kept on this PC (translation-memory.json in the plugin's config folder) so the same line in the same language and tone is never paid for twice. Lines over {TranslationMemory.MaxSourceLength} characters are not kept; the oldest go first after {TranslationMemory.Capacity}.");
+        ImGui.SameLine();
+        if (ImGui.Button("Clear memory"))
+        {
+            memory.Clear();
+            memory.Save();
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Text("Discord (through the Discord Bridge plugin)");
+        ImGui.Spacing();
+
+        var relay = plugin.Translator.Relay;
+        var bridge = relay.BridgeVersion();
+        ImGui.TextDisabled(bridge is null
+            ? "Discord Bridge is not loaded: nothing can be sent."
+            : $"Discord Bridge is loaded (API {bridge}). Translations go to its channels set to the \"ipc\" chat type, posted as {DiscordRelay.SenderName}.");
+
+        var relayIn = config.RelayIncomingToDiscord;
+        if (ImGui.Checkbox("Send incoming translations to Discord", ref relayIn))
+        {
+            config.RelayIncomingToDiscord = relayIn;
+            dirty = true;
+        }
+        var relayOut = config.RelayOutgoingToDiscord;
+        if (ImGui.Checkbox("Send my outgoing translations to Discord", ref relayOut))
+        {
+            config.RelayOutgoingToDiscord = relayOut;
+            dirty = true;
+        }
+        if (ImGui.Button("Send a test line"))
+            relay.Send(DiscordFormat.Outgoing("Japanese", "テスト", "Babel14 test line"));
+        ImGui.SameLine();
+        ImGui.TextDisabled(relay.Status);
 
         ImGui.Spacing();
         ImGui.BeginDisabled(testing);

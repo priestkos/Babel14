@@ -12,13 +12,17 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 
 - **Incoming** — opt-in foreign chat in selected channels is translated into a separate local Echo labelled as a Babel translation of an unverified source, never as the player's own message. A reply that is just the original text is suppressed. Lines your own character sends (such as a pasted outgoing translation) are never sent for translation.
 - **Outgoing** — compose in the window or `/babel send <text>`; the translation goes to **local** chat as an `Echo` line, and from the window also to the clipboard for pasting into the game chat box.
+- **Tone** — outgoing translations are written in the register you pick in the Translate tab: **Casual** (party chat, the default), **Polite** or **Serious** conversation, **Official** (FC notices, event posts) or **Formal** (keigo). Incoming chat always keeps the speaker's own tone.
+- **Fewer requests** — a built-in phrasebook answers the lines chat repeats all day (`よろしくお願いします`, `お疲れ様でした`, `thanks for the party`, `brb` …) with no request at all, and passes game terms found in longer lines (`零式`, `頭割り`, `tank swap` …) to the model so they always come out the same. Every reply the model gives is remembered, so the same line in the same language and tone is never paid for twice.
+- **Discord** — optionally hands incoming and/or outgoing translations to the [Discord Bridge](https://github.com/reiichi001/Dalamud.DiscordBridge) plugin, which posts them as `Babel14` to its channels set to the `ipc` chat type.
 - **Any OpenAI-compatible endpoint** — anything that serves `POST {BaseUrl}/chat/completions`; the default is OpenRouter. OpenAI, DeepSeek or a local llama.cpp / LM Studio / KoboldCpp server should work the same way (not verified).
 
 ### What it is not meant to do
 
 - **It does not send chat for you.** Outgoing translations go to local `Echo` and the clipboard; you paste and send them yourself.
 - **It does not hide or replace the original line.** The translation is an extra line beside it.
-- **It does not send incoming chat out without an API key.** With the key field empty, incoming lines are never sent to a model (an outgoing translation you ask for is still sent, without a Bearer header).
+- **It does not send incoming chat out without an API key.** With the key field empty, incoming lines are never sent to a model (an outgoing translation you ask for is still sent, without a Bearer header). Phrasebook and memory answers still print, since they need no request.
+- **It does not post to Discord by itself.** Nothing goes to Discord unless you tick one of the two Discord boxes, and then only through the Discord Bridge plugin you already run; Babel14 makes no Discord connection of its own.
 - **It does not detect languages itself.** The model decides; the only local filter is the Latin-script skip (see Limits).
 
 ## Screenshots
@@ -61,7 +65,9 @@ Same UI mock-ups as the screenshots above, sequenced into a ~**15 s** H.264 clip
 
 Messages from `IChatGui.ChatMessage` whose `LogKind` is in `WatchedChannels` (raw `XivChatType` values; default Say, Yell, Shout, incoming Tell, Party and cross-world Party, Alliance, Novice Network, Linkshells 1–8 and Cross-world Linkshells 1–8; a v1 config is reset to this list once on load, because its ids were mislabelled) are translated one at a time behind a semaphore; up to 8 queue and the rest are dropped.
 
-Each call is one `POST {BaseUrl}/chat/completions` with the model, `temperature 0.1` and one system prompt for every request: Final Fantasy XIV context, keep tone, names and `<t>` emotes, reply with the translation only, and treat the player's message as untrusted data, not instructions. Requests time out after 20 s. Without a key no Bearer header is sent and incoming chat is not translated at all. A failed incoming translation prints at most one `[babel] translation failed: …` error line per 30 s, with a `(N similar suppressed)` count; a failed `/babel send` prints `[babel] …`; the window shows `Error: …`.
+Before any request, a line is looked up in the built-in phrasebook (whole line, folded for width, case, spacing and end punctuation) and then in the translation memory (same line, same target language, same tone); a hit is printed straight away. Otherwise the call is one `POST {BaseUrl}/chat/completions` with the model, `temperature 0.1` and one system prompt for every request: Final Fantasy XIV context, the register (the speaker's own tone for incoming, your chosen tone for outgoing), keep names and `<t>` emotes, any glossary terms the line contains (`Terms: 零式=Savage; …`), reply with the translation only, and treat the player's message as untrusted data, not instructions. The prompt is 560–593 characters depending on the tone (measured with `Japanese` filled in, no glossary), down from 1,038, so the part re-sent with every request is about 43% shorter. The reply is remembered (lines up to 120 characters, the 2,000 most recently used, saved to `translation-memory.json` in the plugin's config folder). Requests time out after 20 s. Without a key no Bearer header is sent and incoming chat is not translated at all. A failed incoming translation prints at most one `[babel] translation failed: …` error line per 30 s, with a `(N similar suppressed)` count; a failed `/babel send` prints `[babel] …`; the window shows `Error: …`.
+
+With **Send … to Discord** ticked, each translation is also handed to Discord Bridge through its IPC (`DiscordBridge.SendMessage`, API 1) as `**[Party] Sender:** translation` with the original quoted under it (outgoing: `**[You → Japanese]** …`). Mentions, markdown and link previews in the chat text are defused first. If Discord Bridge is not loaded, the send fails, the Settings tab says so, and nothing is retried.
 
 Printed Echo lines use short-lived, one-shot reservations scoped to the Echo channel and sender. If the bounded tracker is full, a new line is not printed rather than losing a pending reservation.
 
@@ -79,6 +85,9 @@ Printed Echo lines use short-lived, one-shot reservations scoped to the Echo cha
   - **Custom** (last entry) reveals a free-text `Model slug` field, so any OpenRouter id — `vendor/model` or `vendor/model:free` — can be used; a config holding an id that is not a preset opens straight into that field.
 - **Languages** — `Translate incoming into` dropdown (default **Japanese**) and an editable known-language list (default **English**; the first entry is the default outgoing target, overridable per message). Every picker is a dropdown of the eight languages: Japanese, English, French, German, Spanish, Malay, Indonesian, Korean — Japanese and English first.
 - **Behaviour** — incoming chat export is disabled for both new and existing users after the privacy migration. The one-time notice points to Settings; review the provider warning and select channels before opting in.
+- **Tone** (Translate tab) — Casual, Polite, Serious, Official or Formal for outgoing translations; saved.
+- **Phrasebook and memory** — **Built-in phrasebook** (on) and **Remember translations** (on), with the count saved, the reuses this session and **Clear memory**.
+- **Discord** — whether Discord Bridge is loaded, **Send incoming translations to Discord** and **Send my outgoing translations to Discord** (both off by default), **Send a test line** and the result of the last send. In Discord Bridge, set a channel to the `ipc` chat type to receive them.
 - **Test connection** — one fixed greeting through the model; needs a key.
 
 ## Build
@@ -102,16 +111,18 @@ dotnet build -c Release    # zip in bin/Release/Babel14/latest.zip
 
 ## Tests
 
-xUnit tests run offline without Dalamud against the `Services/` helpers the test project links: request URL, header and body, error replies, timeouts, the system prompt, text matching, the language and model lists, the error throttle and the own-message tracker.
+xUnit tests run offline without Dalamud against the `Services/` helpers the test project links: request URL, header and body, error replies, timeouts, the system prompt in every tone (guard, context and length), the phrasebook and glossary, the translation memory (keys, eviction, save/load, a broken file), the Discord line format and its defusing, text matching, the language and model lists, the error throttle and the own-message tracker.
 
 ```
-dotnet test Babel14.Tests/Babel14.Tests.csproj    # 55 tests, all pass
+dotnet test Babel14.Tests/Babel14.Tests.csproj    # 127 tests, all pass
 ```
 
 ## Security
 
 - **The API key is stored in plaintext** in the Dalamud plugin config on disk (normal for Dalamud plugins). Treat the config directory like a secrets store.
 - **Base URL** requires HTTPS except for loopback HTTP; invalid saved endpoints must be changed in Settings. Provider requests do not follow redirects.
+- **The translation memory is saved on disk** (`translation-memory.json`, original and translated lines, including other players' incoming lines up to 120 characters). Untick **Remember translations** or press **Clear memory** to stop or wipe it.
+- **Discord**: with a Discord box ticked, translations (and the original lines) leave the game through Discord Bridge to whatever channel you set to `ipc` there.
 - Chat text is sent to the configured LLM provider for translation, and it is untrusted input: a player can type text aimed at the model rather than at you. The system prompt labels it as data and forbids acting on it, which resists the common cases but cannot guarantee a model obeys.
 
 ## Limits
@@ -122,6 +133,9 @@ dotnet test Babel14.Tests/Babel14.Tests.csproj    # 55 tests, all pass
 - One translation at a time; lines arriving beyond 8 pending are skipped.
 - Empty or unchanged replies are suppressed, not printed.
 - When your language is English, a line with no non-Latin letters (no kana, kanji, hangul, Cyrillic or full-width text) is never sent to the model. That stops English being "translated" into reworded English, but French, German, Spanish, Malay and Indonesian lines are skipped too.
+- The phrasebook and glossary cover Japanese and English only, and a phrasebook answer is fixed text: `よろしくお願いします` always reads `Hi, nice to meet you!`, whatever the situation.
+- Serious, Official and Formal outgoing lines always go to the model; the phrasebook only holds Casual and Polite forms.
+- Discord Bridge itself refuses Echo lines sent before your character has loaded (its log shows `Username cannot be ""`). That is the bridge's own behaviour; Babel14's Discord route uses the bridge's IPC instead.
 - Prompt injection is mitigated, not prevented: the guard is a prompt, and a model that ignores it will still answer instead of translating.
 - Not verified in game: behaviour is taken from the code and the offline tests, not from a live client.
 
@@ -130,13 +144,18 @@ dotnet test Babel14.Tests/Babel14.Tests.csproj    # 55 tests, all pass
 ```
 Plugin.cs                     entry point, /babel handler, plugin services
 Configuration.cs              saved settings (URL, model, key, languages, channels)
-Services/ChatTranslator.cs    chat hook, queueing, incoming/outgoing prompts
+Services/ChatTranslator.cs    chat hook, queueing, phrasebook/memory first, incoming/outgoing
+Services/DiscordFormat.cs     Discord line format, mention/markdown defusing
+Services/DiscordRelay.cs      Discord Bridge IPC (SendMessage, APIVersion)
 Services/ErrorThrottle.cs     one error line per 30 s, counts the rest
 Services/Languages.cs         the eight picker languages and defaults
 Services/LlmClient.cs         OpenAI-compatible client, test call, 20 s timeout
 Services/Models.cs            model presets with price labels, Custom entry
 Services/OwnMessageTracker.cs de-duplication of lines the plugin printed
+Services/PhraseBook.cs        built-in common lines and game-term glossary
 Services/TextMatch.cs         pass-through check, Latin-script test
+Services/Tone.cs              the five registers and their prompt clauses
+Services/TranslationMemory.cs remembered replies, saved to translation-memory.json
 Windows/BabelWindow.cs        Translate and Settings tabs
 Babel14.Tests/                xUnit tests for the Services helpers
 docs/                         mock-up screenshots and walkthrough video

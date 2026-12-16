@@ -25,5 +25,9 @@
     <Compile Include="..\Services\Languages.cs" Link="Languages.cs" />
     <Compile Include="..\Services\Models.cs" Link="Models.cs" />
     <Compile Include="..\Services\ErrorThrottle.cs" Link="ErrorThrottle.cs" />
+    <Compile Include="..\Services\Tone.cs" Link="Tone.cs" />
+    <Compile Include="..\Services\PhraseBook.cs" Link="PhraseBook.cs" />
+    <Compile Include="..\Services\TranslationMemory.cs" Link="TranslationMemory.cs" />
+    <Compile Include="..\Services\DiscordFormat.cs" Link="DiscordFormat.cs" />
   </ItemGroup>
 </Project>

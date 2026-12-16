@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Babel14.Services;
@@ -41,7 +42,10 @@ public sealed class Plugin : IDalamudPlugin
         Llm = new LlmClient();
         try { Llm.Configure(Configuration.ApiBaseUrl, Configuration.ApiKey); }
         catch (ArgumentException ex) { Log.Warning($"Babel: {ex.Message} Update the Base URL in settings."); }
-        Translator = new ChatTranslator(this, Llm, ChatGui, Log);
+        // The memory is a cache file next to the config, not part of it: clearing it never touches settings.
+        var memory = new TranslationMemory(Path.Combine(PluginInterface.ConfigDirectory.FullName, "translation-memory.json"));
+        memory.Load();
+        Translator = new ChatTranslator(this, Llm, ChatGui, Log, memory, new DiscordRelay(PluginInterface, Log));
 
         window = new BabelWindow(this, Log);
         if (Configuration.ShowPrivacyNotice)
@@ -103,10 +107,10 @@ public sealed class Plugin : IDalamudPlugin
             if (!string.IsNullOrWhiteSpace(other))
                 target = other;
 
-            var translated = await Translator.TranslateOutgoingAsync(text, target).ConfigureAwait(false);
+            var translated = await Translator.TranslateOutgoingAsync(text, target, Configuration.OutgoingTone).ConfigureAwait(false);
             await Framework.RunOnFrameworkThread(() =>
             {
-                if (!Translator.PrintEcho(translated))
+                if (!Translator.PublishOutgoing(text, target, translated.Text))
                     ChatGui.PrintError("[babel] Local echo unavailable; please try again.");
             }).ConfigureAwait(false);
         }

@@ -1,0 +1,151 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace Babel14.Services;
+
+/// <summary>
+/// Every translation the model returned, kept so the same line in the same language and register is never paid
+/// for twice. Bounded (least recently used goes first), saved as a JSON file in the plugin's config folder, and
+/// thread-safe: incoming translations finish on a background task. Pure apart from the file it is given.
+/// </summary>
+public sealed class TranslationMemory
+{
+    public const int Capacity = 2000;
+
+    /// <summary>Lines longer than this are not kept: they rarely repeat, and short lines are where the savings are.</summary>
+    public const int MaxSourceLength = 120;
+
+    public sealed class Entry
+    {
+        public string Source { get; set; } = string.Empty;
+        public string Target { get; set; } = string.Empty;
+        public string Translation { get; set; } = string.Empty;
+        public int Tone { get; set; } = -1; // -1 = the speaker's own tone (incoming)
+        public long LastUsedUnix { get; set; }
+        public int Hits { get; set; }
+    }
+
+    private readonly object gate = new();
+    private readonly Dictionary<string, Entry> entries = new();
+    private readonly string? path;
+    private bool dirty;
+
+    public TranslationMemory(string? path = null) => this.path = path;
+
+    public int Count
+    {
+        get { lock (gate) return entries.Count; }
+    }
+
+    /// <summary>Requests saved by memory hits since the plugin loaded.</summary>
+    public int HitsThisSession { get; private set; }
+
+    private static string KeyOf(string source, string target, Tone? tone) =>
+        $"{target.Trim().ToLowerInvariant()}|{(tone is { } t ? (int)t : -1)}|{PhraseBook.Key(source)}";
+
+    public string? Lookup(string source, string target, Tone? tone, DateTimeOffset now)
+    {
+        var key = KeyOf(source, target, tone);
+        lock (gate)
+        {
+            if (!entries.TryGetValue(key, out var e)) return null;
+            e.LastUsedUnix = now.ToUnixTimeSeconds();
+            e.Hits++;
+            HitsThisSession++;
+            dirty = true;
+            return e.Translation;
+        }
+    }
+
+    /// <summary>Keeps a model reply. Empty, too long or pass-through replies are not kept.</summary>
+    public bool Remember(string source, string target, Tone? tone, string translation, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(translation)) return false;
+        if (source.Trim().Length > MaxSourceLength || PhraseBook.Key(source).Length == 0) return false;
+
+        var key = KeyOf(source, target, tone);
+        lock (gate)
+        {
+            entries[key] = new Entry
+            {
+                Source = source.Trim(),
+                Target = target.Trim(),
+                Translation = translation.Trim(),
+                Tone = tone is { } t ? (int)t : -1,
+                LastUsedUnix = now.ToUnixTimeSeconds(),
+            };
+
+            if (entries.Count > Capacity)
+            {
+                foreach (var old in entries.OrderBy(p => p.Value.LastUsedUnix).Take(entries.Count - Capacity).Select(p => p.Key).ToList())
+                    entries.Remove(old);
+            }
+
+            dirty = true;
+            return true;
+        }
+    }
+
+    public void Clear()
+    {
+        lock (gate)
+        {
+            entries.Clear();
+            dirty = true;
+        }
+    }
+
+    /// <summary>Reads the file; a missing or unreadable file starts empty (the file is a cache, never a source of truth).</summary>
+    public void Load()
+    {
+        if (path is null || !File.Exists(path)) return;
+        try
+        {
+            var list = JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(path)) ?? new List<Entry>();
+            lock (gate)
+            {
+                entries.Clear();
+                foreach (var e in list.Where(e => e is not null && e.Source.Length > 0 && e.Translation.Length > 0)
+                             .OrderByDescending(e => e.LastUsedUnix).Take(Capacity))
+                {
+                    Tone? tone = e.Tone >= 0 && Enum.IsDefined(typeof(Tone), e.Tone) ? (Tone)e.Tone : null;
+                    entries[KeyOf(e.Source, e.Target, tone)] = e;
+                }
+
+                dirty = false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // Unreadable cache: start empty; the next save replaces it.
+        }
+    }
+
+    /// <summary>Writes the file when something changed. Write-then-move, so a crash mid-save cannot leave half a file.</summary>
+    public void Save()
+    {
+        if (path is null) return;
+        List<Entry> snapshot;
+        lock (gate)
+        {
+            if (!dirty) return;
+            snapshot = entries.Values.OrderByDescending(e => e.LastUsedUnix).ToList();
+            dirty = false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            lock (gate) dirty = true; // try again next time
+        }
+    }
+}
