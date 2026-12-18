@@ -68,7 +68,7 @@ public class RateLimitAndFeedTests
     private sealed class Ok : HttpMessageHandler
     {
         public readonly List<long> SentAtMs = new();
-        private readonly Stopwatch watch = Stopwatch.StartNew();
+        public readonly Stopwatch watch = Stopwatch.StartNew();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -87,11 +87,15 @@ public class RateLimitAndFeedTests
         using var llm = new LlmClient(h);
         llm.Configure("https://example.invalid/v1", "k");
         llm.RequestInterval = TimeSpan.FromMilliseconds(300);
+        // Slots are reserved when each call starts, so the k-th request may not leave before k intervals have passed.
+        // Measured from the start, not between sends: a slow first send (JIT, a busy CI runner) shortens the gap after
+        // it without the limit being broken.
+        h.watch.Restart();
         await Task.WhenAll(llm.TranslateAsync("m", "s", "a"), llm.TranslateAsync("m", "s", "b"), llm.TranslateAsync("m", "s", "c"));
         var sent = h.SentAtMs.Order().ToList();
         Assert.Equal(3, sent.Count);
-        Assert.True(sent[1] - sent[0] >= 250, $"gap 1 was {sent[1] - sent[0]} ms");
-        Assert.True(sent[2] - sent[1] >= 250, $"gap 2 was {sent[2] - sent[1]} ms");
+        Assert.True(sent[1] >= 300 - 20, $"second request left after {sent[1]} ms");
+        Assert.True(sent[2] >= 600 - 20, $"third request left after {sent[2]} ms");
     }
 
     [Fact]
