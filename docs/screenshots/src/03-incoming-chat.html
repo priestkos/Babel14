@@ -2,22 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Babel — incoming translation mock-up</title>
+  <title>Babel14 mock-up: Incoming chat</title>
   <link rel="stylesheet" href="common.css" />
-  <style></style>
+  <link rel="stylesheet" href="babel.css" />
 </head>
 <body>
   <div class="scene">
+    <div class="backdrop"></div>
     <div class="mockup-banner">Mock-up</div>
-    <div class="scene-label">Incoming translation — foreign line, then (Babel) follow-up in the same channel</div>
-    <div class="chat-log">
-      <div class="chat-line chat-say">
-        <span class="chat-name">Wol Adventurer</span>: Are you ready?
-      </div>
-      <div class="chat-line chat-say">
-        <span class="chat-name">(Babel) Wol Adventurer</span>: 準備はいい？
-      </div>
-    </div>
+    <div class="scene-label">Incoming: game chat keeps only the original lines; every translation is in the Babel14 window</div>
+    <div id="mount"></div>
   </div>
+  <script src="babel.js"></script>
+  <script>
+    const B = window.BABEL;
+    document.getElementById("mount").innerHTML = B.chatLog(B.CHAT) + B.win("Chat", 0, B.chatTab({ entries: B.FEED.slice(0, 4) }));
+    B.finish(document);
+  </script>
 </body>
 </html>

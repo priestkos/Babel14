@@ -74,7 +74,7 @@ public sealed class LlmClient : IDisposable
     /// <param name="tone">The register to write in; null keeps the speaker's own tone (incoming chat).</param>
     /// <param name="glossary">"source=target" pairs for game terms found in this message, or null.</param>
     public static string SystemPrompt(string targetLanguage, Tone? tone, string? glossary = null) =>
-        "You translate live Final Fantasy XIV chat, shown back in that chat. " +
+        "You translate live Final Fantasy XIV chat for a player to read. " +
         "Translate the user's message to " + targetLanguage + ". " +
         "Use the themes and tone of Final Fantasy XIV, for a Final Fantasy XIV context (jobs, duties, slang). " +
         "Register: " + (tone is { } t ? Tones.Clause(t) : "keep the speaker's own tone") + ". " +

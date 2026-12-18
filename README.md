@@ -33,45 +33,31 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 
 ## Screenshots
 
-Screenshots are historical mock-ups illustrating the old UI, not captures from the live game; translations now appear only in the Babel14 window (Chat tab), the window uses the family's MaterialKos look, and channel choices are available in Settings.
+Mock-ups built from the plugin's window code, not captures from the live game.
 
 | | |
 | --- | --- |
-| ![Translate tab — outgoing compose, target language, and success status](docs/screenshots/01-translate-tab.png) | **Translate tab** — after **Translate & Copy to Clipboard**: the Echo line is printed, the translation copied, the compose box cleared and the status line shows the result. |
-| ![Settings tab — LLM backend, languages, translate incoming chat, test connection](docs/screenshots/02-settings-tab.png) | **Settings tab** — Base URL, Model, API Key, Translate incoming into, known languages (+ Add / Remove), **Translate incoming chat** checkbox, **Test connection**. |
-| ![Incoming chat — (Babel) follow-up in the same channel](docs/screenshots/03-incoming-chat.png) | **Incoming translation** — foreign line in chat, then a single follow-up in the same channel as `(Babel) Sender: …` (not a duplicate of the original line). |
-| ![Slash command /babel send — local Echo output](docs/screenshots/04-babel-send-command.png) | **`/babel send`** — Japanese outgoing text translated to your first known language ≠ native, printed locally as Echo; **`/babel`** toggles the window (Dalamud main/config plugin buttons do the same). |
+| ![Chat tab: the feed above the compose box](docs/screenshots/01-translate-tab.png) | **Chat tab** — the feed (gold bar = incoming, crimson = your own lines, each with the original in grey under it and `phrasebook` / `remembered` when no request was needed), then the target language and tone, the compose box and **Translate & copy**. |
+| ![Incoming: chat keeps only the originals, the translations are in the window](docs/screenshots/03-incoming-chat.png) | **Incoming** — game chat shows only what players typed; every translation is in the Babel14 window, with the channel, speaker and time. |
+| ![/babel send: translated into the feed and copied](docs/screenshots/04-babel-send-command.png) | **`/babel send`** — `thanks for the party` becomes `PTありでした！` from the phrasebook (no request), lands in the feed and on the clipboard; nothing is printed to chat. |
+| ![Settings: backend, rate limit, languages](docs/screenshots/02-settings-tab.png) | **Settings** — LLM backend (Base URL, Model, API key, **Test connection**), **Rate limit** (one request every 4 s by default, 1–30 s) and Languages. |
+| ![Settings scrolled: incoming chat, channel chips, phrasebook, Discord, window](docs/screenshots/07-settings-incoming-discord.png) | **Settings, scrolled** — **Translate incoming chat** with one chip per watched channel, phrasebook and memory, Discord, **Frosted window**; the `Chat (2)` tab counts incoming lines you have not seen. |
 | ![Model picker — presets with prices](docs/screenshots/05-model-picker.png) | **Model picker** — the preset list, each labelled with its USD price per 1M tokens (prompt / completion), `qwen/qwen3.7-flash` marked recommended, **Custom** last. |
-| ![Custom model slug field](docs/screenshots/06-custom-model-slug.png) | **Custom model** — picking Custom shows the `Model slug` field (holding the current id until you type) and its hint. |
+| ![Custom model slug field](docs/screenshots/06-custom-model-slug.png) | **Custom model** — picking Custom shows the `Model slug` field and its hint. |
 
 ### Mock-up video
 
-Same UI mock-ups as the screenshots above, sequenced into a ~**15 s** H.264 clip (1280×720): Translate tab, Settings with the model list open, an incoming `(Babel)` line and `/babel send`. On-screen beat labels and the gold **Mock-up** banner stay on throughout — **not a real in-game capture**.
+The same mock-up window sequenced into a ~**15 s** H.264 clip (1280×720): incoming lines arriving in the feed while chat keeps the originals, writing and **Translate & copy**, `/babel send`, then Settings scrolling from the rate limit to the channel chips. On-screen captions and the gold **Mock-up** banner stay on throughout — **not a real in-game capture**.
 
 ![Mock-up walkthrough preview](docs/videos/mockup-walkthrough.gif)
 
 [Download mock-up walkthrough (MP4)](docs/videos/mockup-walkthrough.mp4)
 
-### Feature coverage (UI and commands)
-
-| Feature | Shown in |
-| --- | --- |
-| `/babel` — toggle Babel window | [04-babel-send-command.png](docs/screenshots/04-babel-send-command.png) (window open); also [01](docs/screenshots/01-translate-tab.png), [02](docs/screenshots/02-settings-tab.png) |
-| Dalamud **Open Main UI** / **Open Config UI** plugin buttons (same toggle) | [04-babel-send-command.png](docs/screenshots/04-babel-send-command.png) (caption) |
-| **Translate** tab — multiline compose, target language dropdown, **Translate & Copy to Clipboard**, status text | [01-translate-tab.png](docs/screenshots/01-translate-tab.png) |
-| **`/babel send <text>`** — outgoing translate to first known language ≠ your language, local Echo | [04-babel-send-command.png](docs/screenshots/04-babel-send-command.png) |
-| **Translate incoming chat** (watched `XivChatType` channels) | [03-incoming-chat.png](docs/screenshots/03-incoming-chat.png); toggle in [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
-| **LLM backend** — Base URL, Model, API Key (password field; “API key is set…” hint) | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
-| **Model presets** with price labels; **Custom** → `Model slug` field | [05-model-picker.png](docs/screenshots/05-model-picker.png), [06-custom-model-slug.png](docs/screenshots/06-custom-model-slug.png) |
-| **Languages** — incoming target dropdown, known-language dropdown rows, **+ Add known language**, **Remove** | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
-| **Test connection** (fixed greeting; OK / Failed result text) | [02-settings-tab.png](docs/screenshots/02-settings-tab.png) |
-| **Watched channels** | Select individually in Settings; historical mock-ups do not show this control |
-
 ## How it works
 
 Messages from `IChatGui.ChatMessage` whose `LogKind` is in `WatchedChannels` (raw `XivChatType` values; default Say, Yell, Shout, incoming Tell, Party and cross-world Party, Alliance, Novice Network, Linkshells 1–8 and Cross-world Linkshells 1–8; a v1 config is reset to this list once on load, because its ids were mislabelled) are translated one at a time behind a semaphore; up to 8 queue and the rest are dropped. Every model request, incoming, outgoing or the connection test, first takes the next free slot from a pacer in the LLM client, at least **Seconds between requests** (default 4 s) after the previous one, so a burst goes out one interval apart; a quiet spell never banks slots for a later burst. 4 s is at most 15 requests a minute, under OpenRouter's 20-a-minute cap on `:free` models (openrouter.ai/docs, *Limits*) with room left for your own lines.
 
-Before any request, a line is looked up in the built-in phrasebook (whole line, folded for width, case, spacing and end punctuation) and then in the translation memory (same line, same target language, same tone); a hit is shown straight away and skips the rate limit. Otherwise the call is one `POST {BaseUrl}/chat/completions` with the model, `temperature 0.1` and one system prompt for every request: Final Fantasy XIV context, the register (the speaker's own tone for incoming, your chosen tone for outgoing), keep names and `<t>` emotes, any glossary terms the line contains (`Terms: 零式=Savage; …`), reply with the translation only, and treat the player's message as untrusted data, not instructions. The prompt is 560–593 characters depending on the tone (measured with `Japanese` filled in, no glossary), down from 1,038, so the part re-sent with every request is about 43% shorter. The reply is remembered (lines up to 120 characters, the 2,000 most recently used, saved to `translation-memory.json` in the plugin's config folder). Requests time out after 20 s (the rate-limit wait is not counted). Without a key no Bearer header is sent and incoming chat is not translated at all. Failures go into the feed as red **Error** entries, at most one per 30 s with a `(N similar suppressed)` count; nothing is printed to chat.
+Before any request, a line is looked up in the built-in phrasebook (whole line, folded for width, case, spacing and end punctuation) and then in the translation memory (same line, same target language, same tone); a hit is shown straight away and skips the rate limit. Otherwise the call is one `POST {BaseUrl}/chat/completions` with the model, `temperature 0.1` and one system prompt for every request: Final Fantasy XIV context, the register (the speaker's own tone for incoming, your chosen tone for outgoing), keep names and `<t>` emotes, any glossary terms the line contains (`Terms: 零式=Savage; …`), reply with the translation only, and treat the player's message as untrusted data, not instructions. The prompt is 556–589 characters depending on the tone (measured with `Japanese` filled in, no glossary), down from 1,038, so the part re-sent with every request is about 43% shorter. The reply is remembered (lines up to 120 characters, the 2,000 most recently used, saved to `translation-memory.json` in the plugin's config folder). Requests time out after 20 s (the rate-limit wait is not counted). Without a key no Bearer header is sent and incoming chat is not translated at all. Failures go into the feed as red **Error** entries, at most one per 30 s with a `(N similar suppressed)` count; nothing is printed to chat.
 
 The feed keeps the newest 200 entries for the session (not saved), each line bounded to 1,000 characters. The Chat tab label counts incoming lines that arrived while it was not showing, the feed follows the newest line unless you have scrolled up, and right-clicking an entry copies the translation or the original.
 
@@ -136,7 +122,6 @@ dotnet test Babel14.Tests/Babel14.Tests.csproj    # 144 tests, all pass
 
 ## Limits
 
-- Historical screenshots show the old interface, not the current channel controls.
 - Only eight languages are offered in the pickers so far; the list is deliberately short and will grow.
 - Model prices in the dropdown are a snapshot of `openrouter.ai/api/v1/models` taken 2026-11-02 (USD per 1M tokens, prompt / completion) and are labels only — the plugin never bills, quotes or verifies them.
 - One translation at a time; lines arriving beyond 8 pending are skipped. With the rate limit that is about 32 s of backlog at 4 s, so in a very busy channel some lines are not translated.

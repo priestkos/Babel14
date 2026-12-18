@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Babel14 mock-up: Settings, scrolled</title>
+  <link rel="stylesheet" href="common.css" />
+  <link rel="stylesheet" href="babel.css" />
+</head>
+<body>
+  <div class="scene">
+    <div class="backdrop"></div>
+    <div class="mockup-banner">Mock-up</div>
+    <div class="scene-label">Settings (scrolled): incoming chat with channel chips, phrasebook and memory, Discord, frosted window; Chat (2) counts unseen lines</div>
+    <div id="mount"></div>
+  </div>
+  <script src="babel.js"></script>
+  <script>
+    const B = window.BABEL;
+    document.getElementById("mount").innerHTML = B.win("Settings", 2, B.settings({ scroll: 448 }));
+    B.finish(document);
+  </script>
+</body>
+</html>

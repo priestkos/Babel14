@@ -1,0 +1,108 @@
+/* Babel14 window in MaterialKos (KosLib) with the KosMos accent, dark scheme, as BabelWindow.cs pushes it
+   (KosTheme.PushWindow(KosAccent.KosMos, material: true)). M3 roles are the ones KosLib/src/MaterialKos.cs derives from
+   KosMos (same values the StripDeathroll14 mock-ups use): Primary #ffb3ad, SecondaryContainer #653c39,
+   Tertiary #e8c08d, Surface #0e131e, SurfaceContainerLow #171c26, SurfaceContainer #1b202a,
+   SurfaceContainerHigh #252a35, SurfaceContainerHighest #303540, OnSurface #dde2f1, OnSurfaceVariant #bec6dc,
+   OutlineVariant #3f4759. Feed colours: KosColor.FoxfireGold #f5b041 (incoming), KosColor.Crimson #ff2a44 (yours),
+   ImGuiColors.DalamudRed #ff0000 (errors). */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 55% at 35% 40%, #2a3548 0%, transparent 70%),
+    linear-gradient(180deg, #1a2230 0%, #0d1218 55%, #15100a 100%);
+}
+.mk-window {
+  position: absolute;
+  font: 13px "Segoe UI", system-ui, sans-serif;
+  color: #dde2f1;
+  background: rgba(14, 19, 30, 0.95);
+  border: 1px solid #3f4759;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  line-height: 17px;
+}
+.mk-title { display: flex; align-items: center; gap: 8px; height: 25px; padding: 0 10px; background: #252a35; border-radius: 11px 11px 0 0; flex: none; }
+.mk-title .x { margin-left: auto; color: #bec6dc; }
+.mk-title .tri { font-size: 9px; }
+.mk-body { padding: 8px 10px; flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; white-space: nowrap; position: relative; }
+.t { white-space: pre-wrap; margin-bottom: 4px; }
+.dis { color: rgba(190, 198, 220, 0.78); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid #653c39; margin-bottom: 8px; flex: none; }
+.tab { padding: 3px 10px; background: #1b202a; border-radius: 6px 6px 0 0; }
+.tab.on { background: #653c39; }
+
+.mb { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 13px; border-radius: 11px; white-space: nowrap; }
+.mb.filled { background: #ffb3ad; color: #000; }
+.mb.tonal { background: #653c39; color: #dde2f1; }
+.mb.outlined { border: 1px solid #3f4759; color: #ffb3ad; box-sizing: border-box; }
+.mb.text { color: #ffb3ad; }
+.mb.disabled { opacity: 0.5; }
+.mb .ic { font-size: 11px; width: 12px; text-align: center; }
+
+.sw { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sw .track { position: relative; width: 36px; height: 22px; border-radius: 11px; box-sizing: border-box; flex: none; }
+.sw.on .track { background: #ffb3ad; }
+.sw.off .track { background: #303540; border: 2px solid #bec6dc; }
+.sw .thumb { position: absolute; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
+.sw.on .thumb { left: 25px; width: 16.5px; height: 16.5px; background: #000; }
+.sw.off .thumb { left: 9px; width: 11px; height: 11px; background: #bec6dc; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 11px; border-radius: 6px; border: 1px solid #3f4759; box-sizing: border-box; white-space: nowrap; }
+.chip.on { background: #653c39; border-color: #653c39; padding-left: 8px; }
+
+.frame { position: relative; height: 22px; line-height: 22px; padding: 0 7px; background: #303540; border-radius: 6px; box-sizing: border-box; white-space: nowrap; overflow: hidden; flex: none; }
+.combo { padding-right: 30px; }
+.combo::after { content: "\25BC"; position: absolute; right: 0; top: 0; bottom: 0; width: 22px; font-size: 8px; text-align: center; background: #653c39; border-radius: 0 6px 6px 0; }
+.frame.center { text-align: center; }
+.frame .grab { position: absolute; top: 2px; bottom: 2px; width: 12px; background: #ffb3ad; border-radius: 9px; }
+.frame span { position: relative; }
+.frame.hint { color: rgba(190, 198, 220, 0.78); }
+.multi { padding: 3px 7px; background: #303540; border-radius: 6px; white-space: pre-wrap; overflow: hidden; margin-bottom: 4px; flex: none; }
+.popup { position: absolute; z-index: 5; padding: 4px 0; background: rgba(27, 32, 42, 0.98); border: 1px solid #3f4759; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6); }
+.popup div { padding: 1px 8px; white-space: nowrap; }
+.popup .sel { background: rgba(101, 60, 57, 0.55); }
+.help { color: rgba(190, 198, 220, 0.78); }
+
+.sec { display: flex; align-items: center; margin: 8px 0 6px; font: 12.5px "Cascadia Mono", Consolas, monospace; white-space: nowrap; }
+.sec .dia { width: 7px; height: 7px; border: 1px solid #e8c08d; transform: rotate(45deg); margin: 0 9px 0 3px; position: relative; }
+.sec .dia::after { content: ""; position: absolute; inset: 1.5px; background: #e8c08d; }
+.sec .num { color: #e8c08d; }
+.sec .slash { color: rgba(190, 198, 220, 0.78); white-space: pre; }
+.sec .title { color: #ffb3ad; }
+.sec .rule { flex: 1; height: 1px; margin-left: 8px; background: linear-gradient(90deg, #ffb3ad, rgba(232, 192, 141, 0)); }
+
+.badge { display: inline-block; padding: 0 6px; border-radius: 9px; color: #000; line-height: 17px; }
+.kcallout { border-left: 3px solid; padding-left: 8px; margin: 4px 0; white-space: normal; }
+
+/* The feed: ImRaii.Child with a border, one entry per line with a coloured bar down its left edge */
+.feed { flex: 1; min-height: 0; border: 1px solid #3f4759; border-radius: 6px; overflow: hidden; margin-bottom: 6px; position: relative; }
+.feed .scroll { position: absolute; inset: 0; padding: 0 8px 6px; overflow: hidden; }
+.feed.bar .scroll { right: 12px; }
+/* ImGui scrollbar: ScrollbarGrab is Outline at 50% (MaterialKos.Window) */
+.vscroll { position: absolute; top: 0; right: 0; bottom: 0; width: 12px; }
+.vscroll .grab { position: absolute; left: 2px; right: 2px; border-radius: 6px; background: rgba(136, 145, 165, 0.5); }
+.entry { position: relative; padding-left: 11px; margin-top: 6px; }
+.entry::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 1.5px; background: var(--c); }
+.entry .head { display: flex; gap: 8px; }
+.entry .who { color: var(--c); white-space: pre; }
+.entry .time { margin-left: auto; color: rgba(190, 198, 220, 0.78); }
+.entry .tr { white-space: pre-wrap; }
+.entry .orig { white-space: pre-wrap; color: rgba(190, 198, 220, 0.78); }
+.empty-state { text-align: center; color: rgba(190, 198, 220, 0.78); margin-top: 8px; }
+.settings { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.settings .inner { position: relative; }
+.settings.bar .inner { margin-right: 14px; }
+
+/* Illustrative game chat log (not the game's chat UI) */
+.chatbox { position: absolute; left: 24px; bottom: 60px; width: 560px; padding: 10px 12px; font-size: 14px; line-height: 1.55; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; text-shadow: 0 1px 2px #000; font-family: "Segoe UI", system-ui, sans-serif; }
+.chatbox .party { color: #66e5ff; }
+.chatbox .tell { color: #f2a6d6; }
+.chatbox .say { color: #f0f0f0; }
+.chatbox .input { margin-top: 6px; padding: 3px 8px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; color: #fff; }
+.chatbox .cap { font-size: 11px; color: #9aa; margin-bottom: 4px; }
+.note { position: absolute; padding: 8px 12px; font: 12px "Segoe UI", system-ui, sans-serif; color: #ddd; background: rgba(0, 0, 0, 0.72); border-left: 3px solid #f5c842; border-radius: 0 4px 4px 0; max-width: 300px; }

@@ -1,32 +1,36 @@
-import { chromium } from "playwright";
-import { fileURLToPath } from "url";
-import path from "path";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// playwright-core from PLAYWRIGHT_CORE (a package directory) when set, otherwise from node resolution;
+// the browser from CHROME_PATH when set.
+const pw = process.env.PLAYWRIGHT_CORE
+  ? await import(pathToFileURL(path.join(process.env.PLAYWRIGHT_CORE, "index.mjs")).href)
+  : await import("playwright-core");
+const { chromium } = pw.default ?? pw;
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
+const outDir = path.resolve(dir, "..");
 const pages = [
-  ["01-translate-tab.html", "../01-translate-tab.png"],
-  ["02-settings-tab.html", "../02-settings-tab.png"],
-  ["03-incoming-chat.html", "../03-incoming-chat.png"],
-  ["04-babel-send-command.html", "../04-babel-send-command.png"],
-  ["05-model-picker.html", "../05-model-picker.png"],
-  ["06-custom-model-slug.html", "../06-custom-model-slug.png"],
+  "01-translate-tab",
+  "02-settings-tab",
+  "03-incoming-chat",
+  "04-babel-send-command",
+  "05-model-picker",
+  "06-custom-model-slug",
+  "07-settings-incoming-discord",
 ];
 
-const browser = await chromium.launch();
-const context = await browser.newContext({
-  viewport: { width: 1280, height: 720 },
-  deviceScaleFactor: 1,
-});
+await mkdir(outDir, { recursive: true });
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
 const page = await context.newPage();
 
-for (const [html, out] of pages) {
-  const url = "file://" + path.join(dir, html);
-  await page.goto(url, { waitUntil: "networkidle" });
-  await page.screenshot({
-    path: path.join(dir, out),
-    type: "png",
-  });
-  console.log("Wrote", out);
+for (const name of pages) {
+  await page.goto(pathToFileURL(path.join(dir, name + ".html")).href, { waitUntil: "load" });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(outDir, name + ".png"), type: "png" });
+  console.log("Wrote", name + ".png");
 }
 
 await browser.close();

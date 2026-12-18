@@ -2,58 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Babel — /babel send mock-up</title>
+  <title>Babel14 mock-up: /babel send</title>
   <link rel="stylesheet" href="common.css" />
-  <style>
-    .command-bar {
-      position: absolute;
-      bottom: 56px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 640px;
-      background: rgba(0, 0, 0, 0.65);
-      border: 1px solid #505050;
-      padding: 8px 12px;
-      font-family: Consolas, monospace;
-      font-size: 14px;
-      color: #e0e0e0;
-    }
-    .cmd-prefix { color: #888; }
-    .chat-log { bottom: 120px; }
-  </style>
+  <link rel="stylesheet" href="babel.css" />
 </head>
 <body>
   <div class="scene">
+    <div class="backdrop"></div>
     <div class="mockup-banner">Mock-up</div>
-    <div class="scene-label">/babel send — Echo locally · /babel toggles the window</div>
-    <div class="chat-log">
-      <div class="chat-line chat-echo">
-        Hello, nice to meet you!
-      </div>
-    </div>
-    <div class="command-bar">
-      <span class="cmd-prefix">&gt; </span>/babel send こんにちは、はじめまして
-    </div>
-    <div class="imgui-window" style="left: 800px; top: 80px; width: 440px;">
-      <div class="imgui-titlebar">Babel</div>
-      <div class="imgui-body">
-        <div class="tab-bar">
-          <div class="tab active">Translate</div>
-          <div class="tab">Settings</div>
-        </div>
-        <p class="label-hint">
-            Compose a message in your language; it will be translated, printed to local chat, and copied to your clipboard.
-          </p>
-          <div class="field-row">
-            <div class="input combo">English</div>
-            <span class="field-label">Target language</span>
-          </div>
-          <div class="field-row">
-            <div class="input-multiline"></div>
-          </div>
-          <div class="btn btn-primary">Translate &amp; Copy to Clipboard</div>
-      </div>
-    </div>
+    <div class="scene-label">/babel send: translated into Japanese, added to the feed and copied to the clipboard; nothing is printed to chat</div>
+    <div id="mount"></div>
   </div>
+  <script src="babel.js"></script>
+  <script>
+    const B = window.BABEL;
+    document.getElementById("mount").innerHTML = B.chatLog(B.CHAT.slice(0, 3), "/babel send thanks for the party") + B.win("Chat", 0, B.chatTab({ entries: B.FEED.slice(1) }));
+    B.finish(document);
+  </script>
 </body>
 </html>

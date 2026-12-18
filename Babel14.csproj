@@ -14,7 +14,7 @@
     <Authors>PriestKos</Authors>
     <Name>Babel14</Name>
     <Punchline>Two-way chat translation powered by an LLM.</Punchline>
-    <Description>Translate incoming and outgoing chat between languages using an LLM API, with a tone picker for your own lines, a built-in phrasebook and a translation memory so common and repeated lines need no request, and an optional relay to Discord Bridge. Toggle with /babel.</Description>
+    <Description>Translate incoming and outgoing chat between languages using an LLM API, shown in the plugin's own window so game chat stays uncluttered, with requests paced by a rate limit, a tone picker for your own lines, a built-in phrasebook and a translation memory so common and repeated lines need no request, and an optional relay to Discord Bridge. Toggle with /babel.</Description>
     <RepoUrl>https://github.com/priestkos/Babel14</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/priestkos/Babel14/main/images/icon.png</IconUrl>
     <Tags>chat;translation;utility</Tags>

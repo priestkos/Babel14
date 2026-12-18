@@ -4,502 +4,90 @@
   <meta charset="UTF-8" />
   <title>Babel14 mock-up walkthrough</title>
   <link rel="stylesheet" href="../../screenshots/src/common.css" />
+  <link rel="stylesheet" href="../../screenshots/src/babel.css" />
   <style>
-    html,
-    body {
-      width: 1280px;
-      height: 720px;
-      overflow: hidden;
-    }
-
-    body {
-      position: relative;
-    }
-
-    .scene {
-      position: absolute;
-      inset: 0;
-      opacity: 0;
-      pointer-events: none;
-      will-change: transform, opacity;
-    }
-
-    .scene .scene {
-      opacity: 1;
-    }
-
-    .beat-label {
-      position: absolute;
-      top: 88px;
-      left: 24px;
-      z-index: 8000;
-      padding: 10px 18px;
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      color: #fff;
-      background: rgba(0, 0, 0, 0.72);
-      border-left: 4px solid #f5c842;
-      border-radius: 4px;
-      text-shadow: 0 1px 4px #000;
-      max-width: 560px;
-      line-height: 1.35;
-    }
-
+    .beat { position: absolute; inset: 0; opacity: 0; }
     .video-caption {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 9000;
-      padding: 14px 20px;
-      font-size: 15px;
-      font-weight: 600;
-      text-align: center;
-      color: #fff;
-      background: linear-gradient(0deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.5) 70%, transparent 100%);
-      text-shadow: 0 1px 4px #000;
+      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9997;
+      padding: 7px 16px; font: 600 15px "Segoe UI", system-ui, sans-serif; color: #fff;
+      background: rgba(0, 0, 0, 0.72); border-radius: 4px; white-space: nowrap;
     }
-
-    .mockup-banner {
-      position: fixed;
-      top: 12px;
-      right: 12px;
-    }
-
-    .s1 .imgui-window {
-      left: 420px;
-      top: 120px;
-      width: 440px;
-    }
-
-    .s2 .imgui-window {
-      left: 420px;
-      top: 40px;
-      width: 600px;
-    }
-
-    .s2 .test-result {
-      color: #f0f0f0;
-      margin-top: 8px;
-      line-height: 1.45;
-    }
-
-    .s2 .model-input {
-      font-size: 11px;
-    }
-
-    .s3 .chat-log {
-      bottom: 140px;
-    }
-
-    .s3 .chat-babel-line {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-
-    .s4 .command-bar {
-      position: absolute;
-      bottom: 72px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 640px;
-      background: rgba(0, 0, 0, 0.65);
-      border: 1px solid #505050;
-      padding: 8px 12px;
-      font-family: Consolas, monospace;
-      font-size: 14px;
-      color: #e0e0e0;
-    }
-
-    .s4 .cmd-prefix {
-      color: #888;
-    }
-
-    .s4 .chat-log {
-      bottom: 140px;
-    }
-
-    .s4 .imgui-window {
-      left: 800px;
-      top: 80px;
-      width: 440px;
-    }
-
-    .s4 .chat-echo-line {
-      opacity: 0;
-      transform: translateY(5px);
-    }
-
-    #translate-status {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-
-    #btn-translate {
-      transition: filter 0.08s ease, outline 0.08s ease;
-    }
-
-    #mock-cursor {
-      position: fixed;
-      left: 640px;
-      top: 400px;
-      z-index: 9500;
-      width: 0;
-      height: 0;
-      pointer-events: none;
-      opacity: 0;
-    }
-
-    #mock-cursor.visible {
-      opacity: 1;
-    }
-
-    #mock-cursor .cursor-shape {
-      position: absolute;
-      transform: translate(-2px, -2px);
-      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
-    }
+    .cursor { position: absolute; z-index: 60; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent;
+      border-bottom: 16px solid #fff; transform: rotate(-30deg); filter: drop-shadow(0 1px 2px #000); display: none; }
   </style>
 </head>
 <body>
-  <div class="mockup-banner">Mock-up</div>
-
-  <div id="scene1" class="scene s1">
-    <div class="scene">
-      <div class="beat-label">Translate tab</div>
-      <div class="imgui-window">
-        <div class="imgui-titlebar">Babel</div>
-        <div class="imgui-body">
-          <div class="tab-bar">
-            <div class="tab active">Translate</div>
-            <div class="tab">Settings</div>
-          </div>
-          <p class="label-hint">
-            Compose a message in your language; it will be translated, printed to local chat, and copied to your clipboard.
-          </p>
-          <div class="field-row">
-            <div class="input combo">English</div>
-            <span class="field-label">Target language</span>
-          </div>
-          <div class="field-row">
-            <div class="input-multiline"><span id="compose-text">このダンジョンのタンクを探しています。参加できる方はどうぞ。</span></div>
-          </div>
-          <div id="btn-translate" class="btn btn-primary">Translate &amp; Copy to Clipboard</div>
-          <p id="translate-status" class="status-ok">
-            Copied to clipboard &amp; printed locally: Looking for a tank for this duty. Anyone who can join is welcome.
-          </p>
-        </div>
-      </div>
-    </div>
+  <div class="scene">
+    <div class="backdrop"></div>
+    <div class="mockup-banner">Mock-up</div>
+    <div id="b0" class="beat"></div>
+    <div id="b1" class="beat"></div>
+    <div id="b2" class="beat"></div>
+    <div id="b3" class="beat"></div>
+    <div class="video-caption" id="caption">Babel14 mock-up walkthrough</div>
   </div>
-
-  <div id="scene2" class="scene s2">
-    <div class="scene">
-      <div class="beat-label">Settings — LLM &amp; languages</div>
-      <div class="imgui-window">
-        <div class="imgui-titlebar">Babel</div>
-        <div class="imgui-body">
-          <div class="tab-bar">
-            <div class="tab">Translate</div>
-            <div class="tab active">Settings</div>
-          </div>
-          <p class="section-title">LLM backend (OpenAI-compatible chat completions)</p>
-          <div class="field-row">
-            <div class="input wide">https://openrouter.ai/api/v1</div>
-            <span class="field-label">Base URL</span>
-          </div>
-          <div class="field-row" style="position: relative;">
-            <div id="model-combo" class="input wide model-input combo">openrouter/free - free (rotates between free models)</div>
-            <span class="field-label">Model</span>
-            <div id="model-popup" class="combo-popup" style="left: 0; top: 30px; min-width: 320px; opacity: 0;">
-              <div class="sel">openrouter/free - free (rotates between free models)</div>
-              <div>google/gemma-4-31b-it:free - free</div>
-              <div>nvidia/nemotron-3.5-lightning:free - free</div>
-              <div>inclusionai/ling-3.0-flash - $0.02 / $0.06 per 1M</div>
-              <div>z-ai/glm-5.3-flash - $0.03 / $0.09 per 1M</div>
-              <div>qwen/qwen3.7-flash - $0.03 / $0.13 per 1M - recommended</div>
-              <div>mistralai/mistral-nemo - $0.03 / $0.03 per 1M</div>
-              <div>mistral-small-24b-instruct-2501 - $0.05 / $0.08 per 1M</div>
-              <div>openai/gpt-5-nano - $0.05 / $0.40 per 1M</div>
-              <div>google/gemini-2.5-flash-lite - $0.10 / $0.40 per 1M</div>
-              <div>anthropic/claude-haiku-5.5 - $0.10 / $0.50 per 1M</div>
-              <div>Custom - type any model slug</div>
-            </div>
-          </div>
-          <p class="status-muted" style="margin-bottom: 6px;">API key is set. Type a new key to replace it.</p>
-          <div class="field-row">
-            <div class="input wide">&nbsp;</div>
-            <span class="field-label">API Key</span>
-          </div>
-          <hr class="separator" />
-          <p class="section-title">Languages</p>
-          <div class="field-row">
-            <div class="input input-med combo">Japanese</div>
-            <span class="field-label">Translate incoming into</span>
-          </div>
-          <div class="lang-row">
-            <div class="input input-med combo">English</div>
-            <div class="btn btn-sm">Remove</div>
-          </div>
-          <div class="btn btn-sm" style="width: auto; margin-top: 4px;">+ Add known language</div>
-          <hr class="separator" />
-          <label class="checkbox-row"><input type="checkbox" checked /> Translate incoming chat</label>
-          <div style="margin-top: 12px;">
-            <div id="btn-test" class="btn btn-sm" style="width: 140px;">Test connection</div>
-          </div>
-          <p id="test-result" class="test-result">OK - model replied: Hello, nice to meet you!</p>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="scene3" class="scene s3">
-    <div class="scene">
-      <div class="beat-label">Incoming — (Babel) follow-up</div>
-      <div class="chat-log">
-        <div class="chat-line chat-say">
-        <span class="chat-name">Wol Adventurer</span>: Are you ready?
-        </div>
-        <div id="babel-line" class="chat-line chat-say chat-babel-line">
-          <span class="chat-name">(Babel) Wol Adventurer</span>: 準備はいい？
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="scene4" class="scene s4">
-    <div class="scene">
-      <div class="beat-label">/babel send · local Echo</div>
-      <div class="chat-log">
-        <div id="echo-line" class="chat-line chat-echo chat-echo-line">Hello, nice to meet you!</div>
-      </div>
-      <div class="command-bar">
-        <span class="cmd-prefix">&gt; </span>/babel send <span id="cmd-text"></span><span id="cmd-caret">▌</span>
-      </div>
-      <div class="imgui-window">
-        <div class="imgui-titlebar">Babel</div>
-        <div class="imgui-body">
-          <div class="tab-bar">
-            <div class="tab active">Translate</div>
-            <div class="tab">Settings</div>
-          </div>
-          <p class="label-hint">
-            Compose a message in your language; it will be translated, printed to local chat, and copied to your clipboard.
-          </p>
-          <div class="field-row">
-            <div class="input combo">English</div>
-            <span class="field-label">Target language</span>
-          </div>
-          <div class="field-row">
-            <div class="input-multiline"></div>
-          </div>
-          <div class="btn btn-primary">Translate &amp; Copy to Clipboard</div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="video-caption" id="caption">Babel14 — mock-up walkthrough</div>
-
-  <div id="mock-cursor" aria-hidden="true">
-    <div class="cursor-shape">
-      <svg width="22" height="22" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg">
-        <path
-          d="M3 2 L3 18 L7.2 14.2 L10.5 21 L12.8 19.8 L9.5 13.2 L15 12.5 Z"
-          fill="#ffffff"
-          stroke="#1a1a1a"
-          stroke-width="1.2"
-          stroke-linejoin="round"
-        />
-      </svg>
-    </div>
-  </div>
-
+  <script src="../../screenshots/src/babel.js"></script>
   <script>
-    const scenes = [
-      {
-        id: "scene1",
-        start: 0,
-        end: 3.6,
-        caption: "Translate tab — compose, target language, Translate & Copy to Clipboard",
-      },
-      {
-        id: "scene2",
-        start: 3.2,
-        end: 7.4,
-        caption: "Settings — Base URL, model presets with prices, languages, Test connection",
-      },
-      {
-        id: "scene3",
-        start: 7.0,
-        end: 10.8,
-        caption: "Incoming chat — foreign line, then (Babel) sender follow-up in the same channel",
-      },
-      {
-        id: "scene4",
-        start: 10.4,
-        end: 15.0,
-        caption: "/babel send — outgoing translate to local Echo; /babel toggles the window",
-      },
+    // Static mock data from babel.js, escaped there; nothing here is user input.
+    const B = window.BABEL;
+    const F = B.FEED;
+    // Beats, ~0.4 s cross-fades; 15 s in all.
+    const BEATS = [
+      { start: 0, end: 4.2, caption: "Incoming: chat keeps the original lines, the translations go to the Babel14 window" },
+      { start: 3.8, end: 8.2, caption: "Chat tab: write in your language, Translate & copy, paste it into chat yourself" },
+      { start: 7.8, end: 11.6, caption: "/babel send: translated into the feed and copied; nothing printed to chat" },
+      { start: 11.2, end: 15, caption: "Settings: one request every 4 s by default, incoming switch and channel chips" },
     ];
+    const fade = (t, b) => Math.max(0, Math.min(1, (t - b.start) / 0.4, (b.end - t) / 0.4));
+    const shown = (list, times, t) => list.filter((_, i) => t >= times[i]);
 
-    const SEND_TEXT = "こんにちは、はじめまして";
-    const MODEL_OPEN = 4.1;
-    const MODEL_CLOSE = 5.4;
-    const TEST_AT = 6.2;
-
-    function easeOutCubic(x) {
-      return 1 - Math.pow(1 - x, 3);
+    function beat0(t) {
+      // Chat lines arrive; each translation lands in the feed a moment later (the first from the phrasebook at once).
+      const chatAt = [0.3, 1.2, 2.1, 3.0];
+      const feedAt = [0.4, 1.9, 2.3, 3.6];
+      const feed = [F[0], F[1], F[2], F[3]];
+      const lines = shown(B.CHAT, chatAt, t);
+      const wait = t >= 1.2 && t < 1.9 ? 1 : t >= 3.0 && t < 3.6 ? 1 : 0;
+      return B.chatLog(lines) + B.win("Chat", 0, B.chatTab({ entries: shown(feed, feedAt, t), wait }));
     }
-
-    function clamp(v, lo, hi) {
-      return Math.min(hi, Math.max(lo, v));
+    function beat1(t) {
+      const msg = "Sure, invite me once we clear!";
+      const local = t - 4.2;
+      const typed = local < 0 ? "" : msg.slice(0, Math.min(msg.length, Math.floor(local * 18)));
+      const sending = t >= 6.2 && t < 7.0;
+      const done = t >= 7.0;
+      const entries = done ? F.slice(0, 5) : F.slice(0, 4);
+      return B.chatLog(B.CHAT) + B.win("Chat", 0, B.chatTab({
+        entries, text: done ? "" : typed, sending, status: done ? "Copied to clipboard." : sending ? "Translating..." : "",
+      }));
     }
-
-    function sceneMotion(t, start, end) {
-      const fade = 0.38;
-      let opacity = 0;
-      let ty = 12;
-      if (t < start) {
-        opacity = 0;
-        ty = 12;
-      } else if (t > end) {
-        opacity = 0;
-        ty = -8;
-      } else if (t < start + fade) {
-        const p = (t - start) / fade;
-        const e = easeOutCubic(p);
-        opacity = e;
-        ty = 12 * (1 - e);
-      } else if (t > end - fade) {
-        const p = (end - t) / fade;
-        const e = easeOutCubic(p);
-        opacity = e;
-        ty = -8 * (1 - e);
-      } else {
-        opacity = 1;
-        ty = 0;
-      }
-      return { opacity, ty };
+    function beat2(t) {
+      const cmd = "/babel send thanks for the party";
+      const local = t - 8.0;
+      const typed = cmd.slice(0, Math.max(0, Math.min(cmd.length, Math.floor(local * 22))));
+      const done = t >= 10.0;
+      const chat = B.CHAT.concat([["party", "(1) Wol Companion", "お疲れ様でした"]]);
+      const entries = done ? F : F.slice(0, 6);
+      return B.chatLog(chat, done ? "" : typed) + B.win("Chat", 0, B.chatTab({ entries, status: "Copied to clipboard." }));
     }
-
-    function lerp(a, b, p) {
-      return a + (b - a) * p;
+    function beat3(t) {
+      const local = Math.max(0, t - 12.6);
+      const scroll = Math.round(Math.min(1, local / 1.4) * 448);
+      return B.win("Settings", 0, B.settings({ scroll }));
     }
+    const DRAW = [beat0, beat1, beat2, beat3];
 
     window.seekWalkthrough = function (t) {
-      for (const s of scenes) {
-        const el = document.getElementById(s.id);
-        const { opacity, ty } = sceneMotion(t, s.start, s.end);
-        el.style.opacity = String(opacity);
-        el.style.transform = `translateY(${ty}px)`;
-      }
-
-      let cap = "Babel14 — mock-up walkthrough";
-      for (const s of scenes) {
-        if (t >= s.start && t <= s.end) cap = s.caption;
-      }
+      let cap = BEATS[0].caption;
+      BEATS.forEach((b, i) => {
+        const el = document.getElementById("b" + i);
+        const a = fade(t, b);
+        el.style.opacity = a;
+        if (a > 0) { el.innerHTML = DRAW[i](t); B.finish(el); } else el.innerHTML = "";
+        if (t >= b.start + 0.2 && t <= b.end) cap = b.caption;
+      });
       document.getElementById("caption").textContent = cap;
-
-      const s1 = sceneMotion(t, scenes[0].start, scenes[0].end);
-      const status = document.getElementById("translate-status");
-      const btn = document.getElementById("btn-translate");
-      const compose = document.getElementById("compose-text");
-      if (s1.opacity > 0.05) {
-        const clickPulse = t >= 1.15 && t <= 1.45 ? 1 - Math.abs(t - 1.3) / 0.15 : 0;
-        btn.style.filter = clickPulse > 0 ? `brightness(${1 + 0.12 * clickPulse})` : "";
-        btn.style.outline = clickPulse > 0 ? "1px solid #8ab0e0" : "";
-        const showStatus = clamp((t - 1.55) / 0.35, 0, 1);
-        const e = easeOutCubic(showStatus);
-        status.style.opacity = String(e);
-        status.style.transform = `translateY(${4 * (1 - e)}px)`;
-        // The window clears the compose box once the translation is printed (BabelWindow.SendAsync).
-        compose.style.visibility = t >= 1.55 ? "hidden" : "";
-      } else {
-        btn.style.filter = "";
-        btn.style.outline = "";
-        status.style.opacity = "0";
-      }
-
-      const s2 = sceneMotion(t, scenes[1].start, scenes[1].end);
-      const testResult = document.getElementById("test-result");
-      const modelPopup = document.getElementById("model-popup");
-      if (s2.opacity > 0.05) {
-        // Model combo opens on its preset list (labels and prices from Models.cs), then closes unchanged.
-        modelPopup.style.opacity = t >= MODEL_OPEN && t < MODEL_CLOSE ? "1" : "0";
-        const showTest = clamp((t - TEST_AT) / 0.35, 0, 1);
-        testResult.style.opacity = String(easeOutCubic(showTest));
-      } else {
-        modelPopup.style.opacity = "0";
-        testResult.style.opacity = "0";
-      }
-
-      const s3 = sceneMotion(t, scenes[2].start, scenes[2].end);
-      const babelLine = document.getElementById("babel-line");
-      if (s3.opacity > 0.05) {
-        const showBabel = clamp((t - 8.0) / 0.4, 0, 1);
-        const e = easeOutCubic(showBabel);
-        babelLine.style.opacity = String(e);
-        babelLine.style.transform = `translateY(${6 * (1 - e)}px)`;
-      } else {
-        babelLine.style.opacity = "0";
-      }
-
-      const s4 = sceneMotion(t, scenes[3].start, scenes[3].end);
-      const cmdText = document.getElementById("cmd-text");
-      const caret = document.getElementById("cmd-caret");
-      const echoLine = document.getElementById("echo-line");
-      if (s4.opacity > 0.05) {
-        const typeStart = 11.0;
-        const typeEnd = 12.6;
-        const chars = Math.floor(
-          clamp((t - typeStart) / (typeEnd - typeStart), 0, 1) * SEND_TEXT.length,
-        );
-        cmdText.textContent = SEND_TEXT.slice(0, chars);
-        caret.style.opacity = t < typeEnd ? "1" : "0";
-        const showEcho = clamp((t - 12.85) / 0.35, 0, 1);
-        const e = easeOutCubic(showEcho);
-        echoLine.style.opacity = String(e);
-        echoLine.style.transform = `translateY(${5 * (1 - e)}px)`;
-      } else {
-        cmdText.textContent = "";
-        caret.style.opacity = "1";
-        echoLine.style.opacity = "0";
-      }
-
-      const cursor = document.getElementById("mock-cursor");
-      let cx = 640;
-      let cy = 400;
-      let visible = t >= 0.2 && t < 14.6;
-
-      if (t >= 0.8 && t < 3.5) {
-        const p = clamp((t - 0.8) / 0.5, 0, 1);
-        cx = lerp(520, 700, easeOutCubic(p));
-        cy = lerp(320, 391, easeOutCubic(p));
-      } else if (t >= 1.0 && t < 1.6) {
-        cx = 720;
-        cy = 430;
-      } else if (t >= 3.4 && t < 7.2) {
-        // Model combo arrow, then Test connection (boxes measured from the rendered page).
-        const toCombo = easeOutCubic(clamp((t - 3.6) / 0.4, 0, 1));
-        const toTest = easeOutCubic(clamp((t - MODEL_CLOSE) / 0.5, 0, 1));
-        cx = lerp(lerp(560, 740, toCombo), 500, toTest);
-        cy = lerp(lerp(300, 190, toCombo), 477, toTest);
-      } else if (t >= 7.0 && t < 10.6) {
-        cx = 280;
-        cy = 520;
-      } else if (t >= 10.5 && t < 14.5) {
-        const p = clamp((t - 10.5) / 0.6, 0, 1);
-        cx = lerp(400, 520, easeOutCubic(p));
-        cy = lerp(380, 630, easeOutCubic(p));
-      }
-
-      cursor.style.left = `${cx}px`;
-      cursor.style.top = `${cy}px`;
-      cursor.classList.toggle("visible", visible);
     };
-
     seekWalkthrough(0);
   </script>
 </body>

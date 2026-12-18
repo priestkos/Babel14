@@ -1,8 +1,14 @@
-import { chromium } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+
+// playwright-core from PLAYWRIGHT_CORE (a package directory) when set, otherwise from node resolution;
+// the browser from CHROME_PATH when set.
+const pw = process.env.PLAYWRIGHT_CORE
+  ? await import(pathToFileURL(path.join(process.env.PLAYWRIGHT_CORE, "index.mjs")).href)
+  : await import("playwright-core");
+const { chromium } = pw.default ?? pw;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(__dirname, "..");
@@ -13,13 +19,13 @@ const DURATION_SEC = 15;
 const FRAME_COUNT = FPS * DURATION_SEC;
 
 const htmlPath = path.join(__dirname, "walkthrough.html");
-const fileUrl = `file://${htmlPath}`;
+const fileUrl = pathToFileURL(htmlPath).href;
 
 await rm(framesDir, { recursive: true, force: true });
 await mkdir(framesDir, { recursive: true });
 await mkdir(outDir, { recursive: true });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 const page = await browser.newPage();
 await page.setViewportSize({ width: 1280, height: 720 });
 await page.goto(fileUrl, { waitUntil: "load" });

@@ -2,39 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Babel — Translate tab mock-up</title>
+  <title>Babel14 mock-up: Chat tab</title>
   <link rel="stylesheet" href="common.css" />
-  <style>
-    .imgui-window { left: 420px; top: 120px; width: 440px; }
-  </style>
+  <link rel="stylesheet" href="babel.css" />
 </head>
 <body>
   <div class="scene">
+    <div class="backdrop"></div>
     <div class="mockup-banner">Mock-up</div>
-    <div class="scene-label">Translate tab — after Translate &amp; Copy to Clipboard: box cleared, status shows the translation</div>
-    <div class="imgui-window">
-      <div class="imgui-titlebar">Babel</div>
-      <div class="imgui-body">
-        <div class="tab-bar">
-          <div class="tab active">Translate</div>
-          <div class="tab">Settings</div>
-        </div>
-        <p class="label-hint">
-          Compose a message in your language; it will be translated, printed to local chat, and copied to your clipboard.
-        </p>
-        <div class="field-row">
-          <div class="input combo">English</div>
-          <span class="field-label">Target language</span>
-        </div>
-        <div class="field-row">
-          <div class="input-multiline"></div>
-        </div>
-        <div class="btn btn-primary">Translate &amp; Copy to Clipboard</div>
-        <p class="status-ok">
-          Copied to clipboard &amp; printed locally: Looking for a tank for this duty. Anyone who can join is welcome.
-        </p>
-      </div>
-    </div>
+    <div class="scene-label">Chat tab: the feed (gold = incoming, crimson = yours) above the compose box; Translate &amp; copy puts the translation on the clipboard</div>
+    <div id="mount"></div>
   </div>
+  <script src="babel.js"></script>
+  <script>
+    const B = window.BABEL;
+    document.getElementById("mount").innerHTML = B.win("Chat", 0, B.chatTab({ status: "Copied (phrasebook, no request)." }));
+    B.finish(document);
+  </script>
 </body>
 </html>
