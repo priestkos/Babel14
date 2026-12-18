@@ -9,13 +9,6 @@ namespace Babel14.Services;
 /// </summary>
 public static class TextMatch
 {
-    public static string FormatIncoming(string sender, string text)
-    {
-        var safeSender = sender.Length > 100 ? sender[..100] : sender;
-        var safeText = text.Length > 500 ? text[..500] : text;
-        return $"[Babel translation; unverified source: {safeSender}] {safeText}";
-    }
-
     /// <summary>
     /// True when a chat sender is the logged-in character. The game prefixes party lines with a
     /// private-use slot glyph, so those are dropped before comparing. No local name (logged out)

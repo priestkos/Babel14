@@ -2,6 +2,10 @@
   <ItemGroup>
     <Compile Remove="Babel14.Tests/**" />
     <None Remove="Babel14.Tests/**" />
+    <!-- KosLib submodule: compile its sources only, never its tests or nested obj/ -->
+    <Compile Remove="KosLib/**" />
+    <None Remove="KosLib/**" />
+    <Compile Include="KosLib/src/**/*.cs" />
   </ItemGroup>
 
   <PropertyGroup>

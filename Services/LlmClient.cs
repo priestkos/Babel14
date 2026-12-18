@@ -21,6 +21,17 @@ public sealed class LlmClient : IDisposable
 
     private string baseUrl = "https://openrouter.ai/api/v1";
     private string apiKey = string.Empty;
+    private TimeSpan requestInterval = TimeSpan.Zero;
+
+    /// <summary>Every request through this client (translations and the connection test) takes a slot from here.</summary>
+    public RequestPacer Pacer { get; } = new();
+
+    /// <summary>The least time between two requests. Zero (the default here) sends at once; the plugin sets it from config.</summary>
+    public TimeSpan RequestInterval
+    {
+        get { lock (gate) return requestInterval; }
+        set { lock (gate) requestInterval = value < TimeSpan.Zero ? TimeSpan.Zero : value; }
+    }
 
     // The handler parameter lets offline tests stub the HTTP layer.
     public LlmClient(HttpMessageHandler? handler = null)
@@ -83,13 +94,20 @@ public sealed class LlmClient : IDisposable
     {
         string root;
         string key;
+        TimeSpan interval;
         lock (gate)
         {
             root = baseUrl;
             key = apiKey;
+            interval = requestInterval;
         }
 
         ValidateBaseUrl(root);
+
+        // Rate limit: wait for this request's slot before anything leaves the client.
+        var wait = Pacer.Reserve(interval);
+        if (wait > TimeSpan.Zero)
+            await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
         var payload = new
         {
             model,

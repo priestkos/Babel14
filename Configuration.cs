@@ -68,6 +68,18 @@ public class Configuration : IPluginConfiguration
     /// <summary>Hand your own outgoing translations to the Discord Bridge plugin. Off by default.</summary>
     public bool RelayOutgoingToDiscord { get; set; }
 
+    public const float MinRequestInterval = 1f;
+    public const float MaxRequestInterval = 30f;
+
+    /// <summary>
+    /// Least seconds between two model requests (rate limit). 4 s is at most 15 a minute, under OpenRouter's
+    /// 20-a-minute cap on free models with room left for an outgoing line. Phrasebook and memory answers are not paced.
+    /// </summary>
+    public float RequestIntervalSeconds { get; set; } = 4f;
+
+    /// <summary>Frosted glass behind the window (KosLib). Off by default.</summary>
+    public bool FrostedWindow { get; set; }
+
     public void Migrate()
     {
         if (Version < 2)
@@ -82,6 +94,11 @@ public class Configuration : IPluginConfiguration
         // A hand-edited or future value the picker does not offer reads as the default.
         if (!Enum.IsDefined(typeof(Tone), OutgoingTone))
             OutgoingTone = Tone.Casual;
+
+        // A hand-edited interval outside the slider (or NaN) would disable the rate limit or stall every request.
+        RequestIntervalSeconds = float.IsFinite(RequestIntervalSeconds)
+            ? Math.Clamp(RequestIntervalSeconds, MinRequestInterval, MaxRequestInterval)
+            : 4f;
     }
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);

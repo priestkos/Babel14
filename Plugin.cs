@@ -10,6 +10,7 @@ using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Dalamud.Interface.Windowing;
+using KosLib;
 
 namespace Babel14;
 
@@ -30,6 +31,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public readonly WindowSystem WindowSystem = new("Babel14");
     private readonly BabelWindow window;
+    private string? pendingCopy;
 
     public Plugin()
     {
@@ -42,6 +44,7 @@ public sealed class Plugin : IDalamudPlugin
         Llm = new LlmClient();
         try { Llm.Configure(Configuration.ApiBaseUrl, Configuration.ApiKey); }
         catch (ArgumentException ex) { Log.Warning($"Babel: {ex.Message} Update the Base URL in settings."); }
+        ApplyRateLimit();
         // The memory is a cache file next to the config, not part of it: clearing it never touches settings.
         var memory = new TranslationMemory(Path.Combine(PluginInterface.ConfigDirectory.FullName, "translation-memory.json"));
         memory.Load();
@@ -54,10 +57,11 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Toggle the Babel translation window. /babel send <text> - translate & print to chat (local)."
+            HelpMessage = "Toggle the Babel translation window. /babel send <text> - translate into the window and copy it to the clipboard."
         });
 
-        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+        Kos.Mono = PluginInterface.UiBuilder.MonoFontHandle; // section tags; Dalamud owns the handle
+        PluginInterface.UiBuilder.Draw += OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleMain;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMain;
 
@@ -67,7 +71,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         CommandManager.RemoveHandler(CommandName);
-        PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
+        PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleMain;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
 
@@ -75,9 +79,28 @@ public sealed class Plugin : IDalamudPlugin
         window.Dispose();
         Translator.Dispose();
         Llm.Dispose();
+        Kos.Mono = null; // not disposed: the handle is Dalamud's
     }
 
     private void ToggleMain() => window.Toggle();
+
+    /// <summary>Pushes the saved request interval into the client. Call after the setting changes.</summary>
+    public void ApplyRateLimit() =>
+        Llm.RequestInterval = TimeSpan.FromSeconds(Configuration.RequestIntervalSeconds);
+
+    /// <summary>Copies on the next frame, inside the draw handler, so it works from commands and background tasks.</summary>
+    public void QueueCopy(string text) => pendingCopy = text;
+
+    private void OnDraw()
+    {
+        MaterialKos.Motion = !PluginInterface.UiBuilder.ShouldUseReducedMotion;
+        if (pendingCopy is { } copy)
+        {
+            pendingCopy = null;
+            Dalamud.Bindings.ImGui.ImGui.SetClipboardText(copy);
+        }
+        WindowSystem.Draw();
+    }
 
     private void OnCommand(string command, string args)
     {
@@ -110,8 +133,9 @@ public sealed class Plugin : IDalamudPlugin
             var translated = await Translator.TranslateOutgoingAsync(text, target, Configuration.OutgoingTone).ConfigureAwait(false);
             await Framework.RunOnFrameworkThread(() =>
             {
-                if (!Translator.PublishOutgoing(text, target, translated.Text))
-                    ChatGui.PrintError("[babel] Local echo unavailable; please try again.");
+                Translator.PublishOutgoing(text, target, translated);
+                QueueCopy(translated.Text);
+                window.ShowFeed();
             }).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -121,7 +145,11 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception ex)
         {
             Log.Error(ex, "Babel: /babel send failed");
-            await Framework.RunOnFrameworkThread(() => ChatGui.PrintError($"[babel] {ex.Message}")).ConfigureAwait(false);
+            await Framework.RunOnFrameworkThread(() =>
+            {
+                Translator.ReportError($"/babel send failed: {ex.Message}");
+                window.ShowFeed();
+            }).ConfigureAwait(false);
         }
     }
 }

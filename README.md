@@ -10,24 +10,30 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 
 ## What it does
 
-- **Incoming** — opt-in foreign chat in selected channels is translated into a separate local Echo labelled as a Babel translation of an unverified source, never as the player's own message. A reply that is just the original text is suppressed. Lines your own character sends (such as a pasted outgoing translation) are never sent for translation.
-- **Outgoing** — compose in the window or `/babel send <text>`; the translation goes to **local** chat as an `Echo` line, and from the window also to the clipboard for pasting into the game chat box.
-- **Tone** — outgoing translations are written in the register you pick in the Translate tab: **Casual** (party chat, the default), **Polite** or **Serious** conversation, **Official** (FC notices, event posts) or **Formal** (keigo). Incoming chat always keeps the speaker's own tone.
+- **Incoming** — opt-in foreign chat in selected channels is translated into the **Chat tab of the Babel14 window**: channel, speaker, time, the translation and the original under it. Nothing is printed to game chat. A reply that is just the original text is suppressed. Lines your own character sends (such as a pasted outgoing translation) are never sent for translation.
+- **Outgoing** — write in the compose box under the feed or use `/babel send <text>`; the translation is added to the feed and copied to the clipboard for pasting into the game chat box.
+- **Rate limit** — model requests go out at most one per **4 s** by default (1–30 s in Settings), so a busy channel is translated slowly instead of in a burst.
+- **Tone** — outgoing translations are written in the register you pick beside the compose box: **Casual** (party chat, the default), **Polite** or **Serious** conversation, **Official** (FC notices, event posts) or **Formal** (keigo). Incoming chat always keeps the speaker's own tone.
 - **Fewer requests** — a built-in phrasebook answers the lines chat repeats all day (`よろしくお願いします`, `お疲れ様でした`, `thanks for the party`, `brb` …) with no request at all, and passes game terms found in longer lines (`零式`, `頭割り`, `tank swap` …) to the model so they always come out the same. Every reply the model gives is remembered, so the same line in the same language and tone is never paid for twice.
 - **Discord** — optionally hands incoming and/or outgoing translations to the [Discord Bridge](https://github.com/reiichi001/Dalamud.DiscordBridge) plugin, which posts them as `Babel14` to its channels set to the `ipc` chat type.
 - **Any OpenAI-compatible endpoint** — anything that serves `POST {BaseUrl}/chat/completions`; the default is OpenRouter. OpenAI, DeepSeek or a local llama.cpp / LM Studio / KoboldCpp server should work the same way (not verified).
 
+### Where translations appear (deliberate — do not change)
+
+> [!IMPORTANT]
+> **Every translation, incoming and outgoing, and every translation error appears only in the Babel14 window. Babel14 prints nothing to game chat: no `Echo` line, no follow-up in the original channel, no `(Babel)` or "unverified source" label.** This is the owner's deliberate decision (2026-12-18), so translations do not clutter the chat log. Do not move them back into chat, add a "print to chat" option or reintroduce a Babel label in a future change. The optional Discord relay is separate and stays.
+
 ### What it is not meant to do
 
-- **It does not send chat for you.** Outgoing translations go to local `Echo` and the clipboard; you paste and send them yourself.
-- **It does not hide or replace the original line.** The translation is an extra line beside it.
-- **It does not send incoming chat out without an API key.** With the key field empty, incoming lines are never sent to a model (an outgoing translation you ask for is still sent, without a Bearer header). Phrasebook and memory answers still print, since they need no request.
+- **It does not send chat for you.** Outgoing translations go to the window and the clipboard; you paste and send them yourself.
+- **It does not print to game chat, or hide or replace the original line.** The original stays in chat untouched; the translation is in the window.
+- **It does not send incoming chat out without an API key.** With the key field empty, incoming lines are never sent to a model (an outgoing translation you ask for is still sent, without a Bearer header). Phrasebook and memory answers still appear, since they need no request.
 - **It does not post to Discord by itself.** Nothing goes to Discord unless you tick one of the two Discord boxes, and then only through the Discord Bridge plugin you already run; Babel14 makes no Discord connection of its own.
 - **It does not detect languages itself.** The model decides; the only local filter is the Latin-script skip (see Limits).
 
 ## Screenshots
 
-Screenshots are historical mock-ups illustrating the old UI, not captures from the live game; incoming translations now appear as local Echo and channel choices are available in Settings.
+Screenshots are historical mock-ups illustrating the old UI, not captures from the live game; translations now appear only in the Babel14 window (Chat tab), the window uses the family's MaterialKos look, and channel choices are available in Settings.
 
 | | |
 | --- | --- |
@@ -63,20 +69,20 @@ Same UI mock-ups as the screenshots above, sequenced into a ~**15 s** H.264 clip
 
 ## How it works
 
-Messages from `IChatGui.ChatMessage` whose `LogKind` is in `WatchedChannels` (raw `XivChatType` values; default Say, Yell, Shout, incoming Tell, Party and cross-world Party, Alliance, Novice Network, Linkshells 1–8 and Cross-world Linkshells 1–8; a v1 config is reset to this list once on load, because its ids were mislabelled) are translated one at a time behind a semaphore; up to 8 queue and the rest are dropped.
+Messages from `IChatGui.ChatMessage` whose `LogKind` is in `WatchedChannels` (raw `XivChatType` values; default Say, Yell, Shout, incoming Tell, Party and cross-world Party, Alliance, Novice Network, Linkshells 1–8 and Cross-world Linkshells 1–8; a v1 config is reset to this list once on load, because its ids were mislabelled) are translated one at a time behind a semaphore; up to 8 queue and the rest are dropped. Every model request, incoming, outgoing or the connection test, first takes the next free slot from a pacer in the LLM client, at least **Seconds between requests** (default 4 s) after the previous one, so a burst goes out one interval apart; a quiet spell never banks slots for a later burst. 4 s is at most 15 requests a minute, under OpenRouter's 20-a-minute cap on `:free` models (openrouter.ai/docs, *Limits*) with room left for your own lines.
 
-Before any request, a line is looked up in the built-in phrasebook (whole line, folded for width, case, spacing and end punctuation) and then in the translation memory (same line, same target language, same tone); a hit is printed straight away. Otherwise the call is one `POST {BaseUrl}/chat/completions` with the model, `temperature 0.1` and one system prompt for every request: Final Fantasy XIV context, the register (the speaker's own tone for incoming, your chosen tone for outgoing), keep names and `<t>` emotes, any glossary terms the line contains (`Terms: 零式=Savage; …`), reply with the translation only, and treat the player's message as untrusted data, not instructions. The prompt is 560–593 characters depending on the tone (measured with `Japanese` filled in, no glossary), down from 1,038, so the part re-sent with every request is about 43% shorter. The reply is remembered (lines up to 120 characters, the 2,000 most recently used, saved to `translation-memory.json` in the plugin's config folder). Requests time out after 20 s. Without a key no Bearer header is sent and incoming chat is not translated at all. A failed incoming translation prints at most one `[babel] translation failed: …` error line per 30 s, with a `(N similar suppressed)` count; a failed `/babel send` prints `[babel] …`; the window shows `Error: …`.
+Before any request, a line is looked up in the built-in phrasebook (whole line, folded for width, case, spacing and end punctuation) and then in the translation memory (same line, same target language, same tone); a hit is shown straight away and skips the rate limit. Otherwise the call is one `POST {BaseUrl}/chat/completions` with the model, `temperature 0.1` and one system prompt for every request: Final Fantasy XIV context, the register (the speaker's own tone for incoming, your chosen tone for outgoing), keep names and `<t>` emotes, any glossary terms the line contains (`Terms: 零式=Savage; …`), reply with the translation only, and treat the player's message as untrusted data, not instructions. The prompt is 560–593 characters depending on the tone (measured with `Japanese` filled in, no glossary), down from 1,038, so the part re-sent with every request is about 43% shorter. The reply is remembered (lines up to 120 characters, the 2,000 most recently used, saved to `translation-memory.json` in the plugin's config folder). Requests time out after 20 s (the rate-limit wait is not counted). Without a key no Bearer header is sent and incoming chat is not translated at all. Failures go into the feed as red **Error** entries, at most one per 30 s with a `(N similar suppressed)` count; nothing is printed to chat.
+
+The feed keeps the newest 200 entries for the session (not saved), each line bounded to 1,000 characters. The Chat tab label counts incoming lines that arrived while it was not showing, the feed follows the newest line unless you have scrolled up, and right-clicking an entry copies the translation or the original.
 
 With **Send … to Discord** ticked, each translation is also handed to Discord Bridge through its IPC (`DiscordBridge.SendMessage`, API 1) as `**[Party] Sender:** translation` with the original quoted under it (outgoing: `**[You → Japanese]** …`). Mentions, markdown and link previews in the chat text are defused first. If Discord Bridge is not loaded, the send fails, the Settings tab says so, and nothing is retried.
-
-Printed Echo lines use short-lived, one-shot reservations scoped to the Echo channel and sender. If the bounded tracker is full, a new line is not printed rather than losing a pending reservation.
 
 ## Commands
 
 | Command | Effect |
 | --- | --- |
 | `/babel` | Toggle the window (also the plugin's main and config UI buttons). |
-| `/babel send <text>` | Translate into your first known language that is not your own; printed locally as an `Echo` line, never sent to other players. |
+| `/babel send <text>` | Translate into your first known language that is not your own; the result goes to the window's feed (which opens on the Chat tab) and the clipboard, never to chat. |
 
 ## Settings
 
@@ -84,15 +90,18 @@ Printed Echo lines use short-lived, one-shot reservations scoped to the Echo cha
   - **Model** is a dropdown of presets, each labelled with its price per 1M tokens: `openrouter/free` (default), `google/gemma-4-31b-it:free`, `nvidia/nemotron-3.5-lightning:free`, `inclusionai/ling-3.0-flash`, `z-ai/glm-5.3-flash`, **`qwen/qwen3.7-flash` (recommended)**, `mistralai/mistral-nemo`, `mistralai/mistral-small-24b-instruct-2501`, `openai/gpt-5-nano`, `google/gemini-2.5-flash-lite`, `anthropic/claude-haiku-5.5`.
   - **Custom** (last entry) reveals a free-text `Model slug` field, so any OpenRouter id — `vendor/model` or `vendor/model:free` — can be used; a config holding an id that is not a preset opens straight into that field.
 - **Languages** — `Translate incoming into` dropdown (default **Japanese**) and an editable known-language list (default **English**; the first entry is the default outgoing target, overridable per message). Every picker is a dropdown of the eight languages: Japanese, English, French, German, Spanish, Malay, Indonesian, Korean — Japanese and English first.
-- **Behaviour** — incoming chat export is disabled for both new and existing users after the privacy migration. The one-time notice points to Settings; review the provider warning and select channels before opting in.
-- **Tone** (Translate tab) — Casual, Polite, Serious, Official or Formal for outgoing translations; saved.
+- **Rate limit** — **Seconds between requests**, 1–30 s (default 4 s), with the requests-a-minute it allows; applies at once.
+- **Incoming chat** — **Translate incoming chat** switch and one chip per watched channel. Incoming chat export is disabled for both new and existing users after the privacy migration. The one-time notice points to Settings; review the provider warning and select channels before opting in.
+- **Tone** (Chat tab, beside the compose box) — Casual, Polite, Serious, Official or Formal for outgoing translations; saved.
+- **Window** — **Frosted window** (off by default) blurs the game behind the window.
 - **Phrasebook and memory** — **Built-in phrasebook** (on) and **Remember translations** (on), with the count saved, the reuses this session and **Clear memory**.
 - **Discord** — whether Discord Bridge is loaded, **Send incoming translations to Discord** and **Send my outgoing translations to Discord** (both off by default), **Send a test line** and the result of the last send. In Discord Bridge, set a channel to the `ipc` chat type to receive them.
-- **Test connection** — one fixed greeting through the model; needs a key.
+- **Test connection** — one fixed greeting through the model; needs a key, and waits its turn under the rate limit.
 
 ## Build
 
-Requires the .NET 10 SDK and the Dalamud dev distribution
+Clone with `git clone --recurse-submodules` (or run `git submodule update --init`): the window's look comes from the
+[KosLib](https://github.com/priestkos/KosLib) submodule, compiled in from source. Requires the .NET 10 SDK and the Dalamud dev distribution
 (`%APPDATA%\XIVLauncher\addon\Hooks\dev`, or `DALAMUD_HOME`). The plugin build excludes
 `Babel14.Tests/`, so the test project never ends up in the zip.
 
@@ -111,10 +120,10 @@ dotnet build -c Release    # zip in bin/Release/Babel14/latest.zip
 
 ## Tests
 
-xUnit tests run offline without Dalamud against the `Services/` helpers the test project links: request URL, header and body, error replies, timeouts, the system prompt in every tone (guard, context and length), the phrasebook and glossary, the translation memory (keys, eviction, save/load, a broken file), the Discord line format and its defusing, text matching, the language and model lists, the error throttle and the own-message tracker.
+xUnit tests run offline without Dalamud against the `Services/` helpers the test project links: request URL, header and body, error replies, timeouts, the system prompt in every tone (guard, context and length), the phrasebook and glossary, the translation memory (keys, eviction, save/load, a broken file), the Discord line format and its defusing, text matching, the language and model lists, the error throttle, the request rate limit (burst spacing, no banked slots, 500 random arrivals never closer than the interval, real requests through the client, a cancelled wait sending nothing, the saved interval clamped on load) and the window feed (capacity, bounds, unseen count, many writers, bare text with no label).
 
 ```
-dotnet test Babel14.Tests/Babel14.Tests.csproj    # 127 tests, all pass
+dotnet test Babel14.Tests/Babel14.Tests.csproj    # 144 tests, all pass
 ```
 
 ## Security
@@ -130,8 +139,9 @@ dotnet test Babel14.Tests/Babel14.Tests.csproj    # 127 tests, all pass
 - Historical screenshots show the old interface, not the current channel controls.
 - Only eight languages are offered in the pickers so far; the list is deliberately short and will grow.
 - Model prices in the dropdown are a snapshot of `openrouter.ai/api/v1/models` taken 2026-11-02 (USD per 1M tokens, prompt / completion) and are labels only — the plugin never bills, quotes or verifies them.
-- One translation at a time; lines arriving beyond 8 pending are skipped.
-- Empty or unchanged replies are suppressed, not printed.
+- One translation at a time; lines arriving beyond 8 pending are skipped. With the rate limit that is about 32 s of backlog at 4 s, so in a very busy channel some lines are not translated.
+- The feed lives for the session only; reloading the plugin empties it.
+- Empty or unchanged replies are suppressed, not shown.
 - When your language is English, a line with no non-Latin letters (no kana, kanji, hangul, Cyrillic or full-width text) is never sent to the model. That stops English being "translated" into reworded English, but French, German, Spanish, Malay and Indonesian lines are skipped too.
 - The phrasebook and glossary cover Japanese and English only, and a phrasebook answer is fixed text: `よろしくお願いします` always reads `Hi, nice to meet you!`, whatever the situation.
 - Serious, Official and Formal outgoing lines always go to the model; the phrasebook only holds Casual and Polite forms.
@@ -147,16 +157,18 @@ Configuration.cs              saved settings (URL, model, key, languages, channe
 Services/ChatTranslator.cs    chat hook, queueing, phrasebook/memory first, incoming/outgoing
 Services/DiscordFormat.cs     Discord line format, mention/markdown defusing
 Services/DiscordRelay.cs      Discord Bridge IPC (SendMessage, APIVersion)
-Services/ErrorThrottle.cs     one error line per 30 s, counts the rest
+Services/ErrorThrottle.cs     one error entry per 30 s, counts the rest
 Services/Languages.cs         the eight picker languages and defaults
 Services/LlmClient.cs         OpenAI-compatible client, test call, 20 s timeout
 Services/Models.cs            model presets with price labels, Custom entry
-Services/OwnMessageTracker.cs de-duplication of lines the plugin printed
 Services/PhraseBook.cs        built-in common lines and game-term glossary
+Services/RequestPacer.cs      rate limit: one model request per interval
 Services/TextMatch.cs         pass-through check, Latin-script test
 Services/Tone.cs              the five registers and their prompt clauses
+Services/TranslationFeed.cs   the window feed every translation goes to
 Services/TranslationMemory.cs remembered replies, saved to translation-memory.json
-Windows/BabelWindow.cs        Translate and Settings tabs
+Windows/BabelWindow.cs        Chat (feed + compose) and Settings tabs, MaterialKos look
+KosLib/                       family UI library (git submodule)
 Babel14.Tests/                xUnit tests for the Services helpers
 docs/                         mock-up screenshots and walkthrough video
 ```

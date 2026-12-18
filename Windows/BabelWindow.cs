@@ -4,22 +4,34 @@ using System.Numerics;
 using System.Threading.Tasks;
 using Babel14.Services;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Windowing;
 using Dalamud.Game.Text;
+using Dalamud.Interface;
+using Dalamud.Interface.Colors;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
+using KosLib;
 
 namespace Babel14.Windows;
 
-public class BabelWindow : Window, IDisposable
+/// <summary>
+/// The one place translations appear (README: Where translations appear): a Chat tab with the feed and the compose
+/// box, and a Settings tab. MaterialKos in KosMos colours, as the rest of the family.
+/// </summary>
+public sealed class BabelWindow : Window, IDisposable
 {
     private readonly Plugin plugin;
     private readonly IPluginLog log;
+    private KosTheme.Scope? windowTheme;
 
-    // Translate tab state
+    // Chat tab state
     private string outgoingText = string.Empty;
     private string targetLanguage = string.Empty;
     private string sendStatus = string.Empty;
     private bool sending;
+    private int shownVersion = -1;
+    private bool selectChat;
 
     // Settings tab state
     private string apiKeyBuffer = string.Empty;
@@ -29,18 +41,46 @@ public class BabelWindow : Window, IDisposable
     private string? baseUrlBuffer;
     private string baseUrlError = string.Empty;
 
-    public BabelWindow(Plugin plugin, IPluginLog log) : base("Babel##BabelMainWindow")
+    public BabelWindow(Plugin plugin, IPluginLog log) : base("Babel14###BabelMainWindow")
     {
         this.plugin = plugin;
         this.log = log;
+        Size = new Vector2(560, 640);
+        SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(400, 340),
-            MaximumSize = new Vector2(800, 900),
+            MinimumSize = new Vector2(440, 400),
+            MaximumSize = new Vector2(1400, 1400),
         };
     }
 
-    public void Dispose() { }
+    public void Dispose()
+    {
+        windowTheme?.Dispose();
+        windowTheme = null;
+    }
+
+    /// <summary>Opens the window on the Chat tab (after /babel send).</summary>
+    public void ShowFeed()
+    {
+        IsOpen = true;
+        selectChat = true;
+    }
+
+    /// <summary>MaterialKos in KosMos colours, pushed before ImGui begins the window (as StripDeathroll14, MapParty14).</summary>
+    public override void PreDraw()
+    {
+        windowTheme?.Dispose();
+        var frosted = plugin.Configuration.FrostedWindow;
+        AllowBackgroundBlur = !frosted;
+        windowTheme = KosTheme.PushWindow(KosAccent.KosMos, material: true, frosted: frosted);
+    }
+
+    public override void PostDraw()
+    {
+        windowTheme?.Dispose();
+        windowTheme = null;
+    }
 
     private string FirstKnownLanguage() =>
         plugin.Configuration.KnownLanguages.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))
@@ -48,106 +88,235 @@ public class BabelWindow : Window, IDisposable
 
     public override void Draw()
     {
-        if (plugin.Configuration.ShowPrivacyNotice)
+        KosTheme.Frost();
+        var config = plugin.Configuration;
+        if (config.ShowPrivacyNotice)
         {
-            ImGui.TextWrapped("Automatic incoming chat translation is now off. To re-enable it, open Settings, review the provider privacy warning and watched channels, then enable Translate incoming chat.");
-            if (ImGui.Button("Dismiss notice"))
+            Kos.Callout("Automatic incoming chat translation is now off. To turn it back on, open Settings, read the provider privacy note and pick the watched channels, then switch on Translate incoming chat.", ImGuiColors.DalamudOrange);
+            if (MaterialKos.Button("Dismiss notice", MaterialButton.Text, FontAwesomeIcon.Check))
             {
-                plugin.Configuration.ShowPrivacyNotice = false;
-                plugin.Configuration.Save();
+                config.ShowPrivacyNotice = false;
+                config.Save();
             }
-            ImGui.Separator();
+            ImGui.Spacing();
         }
-        if (!ImGui.BeginTabBar("##babelTabs"))
-            return;
 
-        if (ImGui.BeginTabItem("Translate"))
+        using var bar = ImRaii.TabBar("##babelTabs");
+        if (!bar) return;
+
+        var feed = plugin.Translator.Feed;
+        var unseen = feed.Unseen;
+        var chatLabel = unseen > 0 ? $"Chat ({unseen})###chat" : "Chat###chat";
+        var chatFlags = selectChat ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+        selectChat = false;
+        if (ImGui.BeginTabItem(chatLabel, chatFlags))
         {
-            DrawTranslateTab();
+            DrawChatTab(feed);
             ImGui.EndTabItem();
         }
-        if (ImGui.BeginTabItem("Settings"))
+        if (ImGui.BeginTabItem("Settings###settings"))
         {
             DrawSettingsTab();
             ImGui.EndTabItem();
         }
-        ImGui.EndTabBar();
     }
 
-    private void DrawTranslateTab()
+    // ---------------------------------------------------------------- Chat tab
+
+    private void DrawChatTab(TranslationFeed feed)
     {
-        ImGui.TextWrapped("Compose a message in your language; it will be translated, printed to local chat, and copied to your clipboard.");
+        var config = plugin.Configuration;
+        var scale = ImGuiHelpers.GlobalScale;
+
+        // Status row: what is being watched, the pace, and Clear on the right.
+        if (config.TranslateIncoming)
+            Kos.Badge($"Incoming on · {config.WatchedChannels.Count} channels", ImGuiColors.HealerGreen);
+        else
+            Kos.Badge("Incoming off", ImGuiColors.DalamudGrey);
+        ImGui.SameLine();
+        Kos.Badge($"1 request / {config.RequestIntervalSeconds:0.#} s", KosColor.FoxfireGold);
+        var wait = plugin.Llm.Pacer.WaitNow;
+        if (wait > TimeSpan.Zero)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled($"next in {wait.TotalSeconds:0} s");
+        }
+        var clearW = ImGui.CalcTextSize("Clear").X + ImGui.GetFrameHeight() * 2.2f;
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, ImGui.GetContentRegionAvail().X - clearW));
+        using (ImRaii.Disabled(feed.Count == 0))
+            if (MaterialKos.Button("Clear##feed", MaterialButton.Text, FontAwesomeIcon.Trash))
+                feed.Clear();
+
         ImGui.Spacing();
 
-        var target = targetLanguage;
-        if (string.IsNullOrWhiteSpace(target))
-            target = FirstKnownLanguage();
-        var targetIndex = Languages.IndexOf(target);
-        ImGui.SetNextItemWidth(220);
-        if (ImGui.Combo("Target language", ref targetIndex, Languages.All))
-            targetLanguage = Languages.All[targetIndex];
-
-        var toneIndex = Tones.IndexOf(plugin.Configuration.OutgoingTone);
-        ImGui.SetNextItemWidth(220);
-        if (ImGui.Combo("Tone", ref toneIndex, Tones.Labels))
+        // Feed fills the tab, leaving room for the compose block below.
+        var style = ImGui.GetStyle();
+        var inputH = ImGui.GetTextLineHeight() * 3 + style.FramePadding.Y * 2;
+        var composeH = ImGui.GetFrameHeightWithSpacing() * 2 + inputH + style.ItemSpacing.Y * 3 + ImGui.GetTextLineHeightWithSpacing() * 2;
+        using (var child = ImRaii.Child("##feed", new Vector2(-1, -composeH), true))
         {
-            plugin.Configuration.OutgoingTone = Tones.All[toneIndex];
-            plugin.Configuration.Save();
+            if (child)
+                DrawFeed(feed, scale);
+        }
+        feed.MarkSeen();
+
+        DrawCompose(inputH);
+    }
+
+    private void DrawFeed(TranslationFeed feed, float scale)
+    {
+        var entries = feed.Snapshot();
+        if (entries.Length == 0)
+        {
+            Kos.EmptyState(plugin.Configuration.TranslateIncoming
+                ? "No translations yet. Foreign lines in your watched channels appear here."
+                : "No translations yet. Write below, or switch on incoming chat in Settings.");
+            return;
+        }
+
+        var stick = ImGui.GetScrollY() >= ImGui.GetScrollMaxY() - 4 * scale;
+        var draw = ImGui.GetWindowDrawList();
+        var bar = 3 * scale;
+        var indent = bar + 8 * scale;
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var e = entries[i];
+            var color = e.Kind switch
+            {
+                FeedKind.Incoming => KosColor.FoxfireGold,
+                FeedKind.Outgoing => KosColor.Crimson,
+                _ => ImGuiColors.DalamudRed,
+            };
+            using var id = ImRaii.PushId(i);
+            var start = ImGui.GetCursorScreenPos();
+            var right = start.X + ImGui.GetContentRegionAvail().X;
+            using (ImRaii.Group())
+            {
+                ImGui.Indent(indent);
+                // Header: channel or target, the speaker, and the time at the right edge.
+                var head = e.Kind switch
+                {
+                    FeedKind.Incoming => $"{e.Channel}  {e.Sender}",
+                    FeedKind.Outgoing => $"You → {e.Channel}",
+                    _ => "Error",
+                };
+                using (ImRaii.PushColor(ImGuiCol.Text, color)) ImGui.TextUnformatted(head);
+                var tag = e.From switch
+                {
+                    TranslationSource.Phrasebook => "phrasebook",
+                    TranslationSource.Memory => "remembered",
+                    _ => null,
+                };
+                if (tag is not null && e.Kind != FeedKind.Error)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextDisabled(tag);
+                }
+                var time = e.Time.ToLocalTime().ToString("HH:mm");
+                var timeW = ImGui.CalcTextSize(time).X;
+                draw.AddText(new Vector2(right - timeW, start.Y), ImGui.GetColorU32(ImGuiCol.TextDisabled), time);
+
+                ImGui.TextWrapped(e.Translated);
+                if (e.Original.Length > 0)
+                    using (ImRaii.PushColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled)))
+                        ImGui.TextWrapped(e.Original);
+                ImGui.Unindent(indent);
+            }
+            var end = ImGui.GetItemRectMax();
+            draw.AddRectFilled(start, new Vector2(start.X + bar, end.Y), ImGui.GetColorU32(color), bar / 2);
+            using (var menu = ImRaii.ContextPopupItem("##entry"))
+            {
+                if (menu)
+                {
+                    if (ImGui.Selectable("Copy translation")) ImGui.SetClipboardText(e.Translated);
+                    if (e.Original.Length > 0 && ImGui.Selectable("Copy original")) ImGui.SetClipboardText(e.Original);
+                }
+            }
+            ImGui.Spacing();
+        }
+
+        if (feed.Version != shownVersion)
+        {
+            if (stick || shownVersion < 0)
+                ImGui.SetScrollHereY(1f);
+            shownVersion = feed.Version;
+        }
+    }
+
+    private void DrawCompose(float inputH)
+    {
+        var config = plugin.Configuration;
+        var avail = ImGui.GetContentRegionAvail().X;
+        var half = (avail - ImGui.GetStyle().ItemSpacing.X) / 2;
+
+        var target = string.IsNullOrWhiteSpace(targetLanguage) ? FirstKnownLanguage() : targetLanguage;
+        var targetIndex = Languages.IndexOf(target);
+        ImGui.SetNextItemWidth(half);
+        if (ImGui.Combo("##target", ref targetIndex, Languages.All))
+            targetLanguage = Languages.All[targetIndex];
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Translate into");
+        ImGui.SameLine();
+        var toneIndex = Tones.IndexOf(config.OutgoingTone);
+        ImGui.SetNextItemWidth(half);
+        if (ImGui.Combo("##tone", ref toneIndex, Tones.Labels))
+        {
+            config.OutgoingTone = Tones.All[toneIndex];
+            config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("How your translation reads. Casual is party chat; Polite and Serious are conversation; Official suits FC notices and event posts; Formal is respectful keigo. Incoming chat always keeps the speaker's own tone.");
+            ImGui.SetTooltip("Tone. Casual is party chat; Polite and Serious are conversation; Official suits FC notices and event posts; Formal is respectful keigo. Incoming chat always keeps the speaker's own tone.");
 
-        ImGui.Spacing();
         var message = outgoingText;
         var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CtrlEnterForNewLine;
-        var submitted = ImGui.InputTextMultiline("##outgoing", ref message, 2000, new Vector2(-1, 90), flags);
+        var submitted = ImGui.InputTextMultiline("##outgoing", ref message, 2000, new Vector2(-1, inputH), flags);
         outgoingText = message;
-
-        ImGui.BeginDisabled(sending);
-        if (ImGui.Button(sending ? "Translating..." : "Translate & Copy to Clipboard", new Vector2(-1, 0)) || (submitted && !sending))
+        if (string.IsNullOrEmpty(outgoingText) && !ImGui.IsItemActive())
         {
-            if (!sending && !string.IsNullOrWhiteSpace(outgoingText))
+            var min = ImGui.GetItemRectMin() + ImGui.GetStyle().FramePadding;
+            ImGui.GetWindowDrawList().AddText(min, ImGui.GetColorU32(ImGuiCol.TextDisabled), "Write in your language, Enter to translate...");
+        }
+
+        using (ImRaii.Disabled(sending))
+        {
+            if ((MaterialKos.Button(sending ? "Translating...##go" : "Translate & copy##go", MaterialButton.Filled, FontAwesomeIcon.Language)
+                 || submitted) && !sending && !string.IsNullOrWhiteSpace(outgoingText))
                 _ = SendAsync();
         }
-        ImGui.EndDisabled();
-
         if (!string.IsNullOrEmpty(sendStatus))
         {
-            ImGui.Spacing();
-            ImGui.TextWrapped(sendStatus);
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled(sendStatus);
         }
     }
 
     private async Task SendAsync()
     {
         sending = true;
-        sendStatus = "Translating...";
+        sendStatus = plugin.Llm.Pacer.WaitNow > TimeSpan.Zero ? "Waiting for the rate limit..." : "Translating...";
         var sent = outgoingText;
         try
         {
             var target = string.IsNullOrWhiteSpace(targetLanguage) ? FirstKnownLanguage() : targetLanguage.Trim();
-
             var result = await plugin.Translator.TranslateOutgoingAsync(sent.Trim(), target, plugin.Configuration.OutgoingTone)
                 .ConfigureAwait(false);
-            var translated = result.Text;
-            var printed = false;
-            // Chat and ImGui must be touched on the framework/UI thread.
             await Plugin.Framework.Run(() =>
             {
-                printed = plugin.Translator.PublishOutgoing(sent.Trim(), target, translated);
-                ImGui.SetClipboardText(translated);
+                plugin.Translator.PublishOutgoing(sent.Trim(), target, result);
+                plugin.QueueCopy(result.Text);
                 // Keep anything typed while the translation was running.
                 if (outgoingText == sent)
                     outgoingText = string.Empty;
             }).ConfigureAwait(false);
 
-            var from = result.From switch
+            sendStatus = result.From switch
             {
-                TranslationSource.Phrasebook => " (phrasebook, no request)",
-                TranslationSource.Memory => " (remembered, no request)",
-                _ => string.Empty,
+                TranslationSource.Phrasebook => "Copied (phrasebook, no request).",
+                TranslationSource.Memory => "Copied (remembered, no request).",
+                _ => "Copied to clipboard.",
             };
-            sendStatus = printed ? $"Copied to clipboard & printed locally{from}: {translated}" : $"Copied to clipboard{from}; local echo unavailable: {translated}";
         }
         catch (OperationCanceledException)
         {
@@ -156,7 +325,8 @@ public class BabelWindow : Window, IDisposable
         catch (Exception ex)
         {
             log.Error(ex, "Babel: outgoing translation failed");
-            sendStatus = $"Error: {ex.Message}";
+            sendStatus = "Failed, see the feed.";
+            plugin.Translator.ReportError($"Translation failed: {ex.Message}");
         }
         finally
         {
@@ -164,16 +334,27 @@ public class BabelWindow : Window, IDisposable
         }
     }
 
+    // ---------------------------------------------------------------- Settings tab
+
+    private static void Hint(string text)
+    {
+        using (ImRaii.PushColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled)))
+            ImGui.TextWrapped(text);
+    }
+
     private void DrawSettingsTab()
     {
+        using var child = ImRaii.Child("##settings", new Vector2(-1, -1), false);
+        if (!child) return;
+
         var config = plugin.Configuration;
         var dirty = false;
+        const float field = 320;
 
-        ImGui.Text("LLM backend (OpenAI-compatible chat completions)");
-        ImGui.Spacing();
-
+        // 01 Backend
+        Kos.Section("LLM backend", "01");
         var baseUrl = baseUrlBuffer ?? config.ApiBaseUrl;
-        ImGui.SetNextItemWidth(320);
+        ImGui.SetNextItemWidth(field);
         if (ImGui.InputText("Base URL", ref baseUrl, 256))
         {
             baseUrlBuffer = baseUrl;
@@ -189,12 +370,12 @@ public class BabelWindow : Window, IDisposable
         try { LlmClient.ValidateBaseUrl(config.ApiBaseUrl); }
         catch (ArgumentException ex) { baseUrlError = ex.Message; }
         if (!string.IsNullOrEmpty(baseUrlError))
-            ImGui.TextWrapped(baseUrlError);
+            Kos.Callout(baseUrlError, ImGuiColors.DalamudRed);
 
         var pick = customModel || Models.IndexOf(config.Model) < 0
             ? Models.CustomIndex
             : Models.IndexOf(config.Model);
-        ImGui.SetNextItemWidth(320);
+        ImGui.SetNextItemWidth(field);
         if (ImGui.Combo("Model", ref pick, Models.Labels))
         {
             customModel = pick == Models.CustomIndex;
@@ -204,26 +385,22 @@ public class BabelWindow : Window, IDisposable
                 dirty = true;
             }
         }
-
         if (customModel || Models.IndexOf(config.Model) < 0)
         {
             var slug = config.Model;
-            ImGui.SetNextItemWidth(320);
+            ImGui.SetNextItemWidth(field);
             if (ImGui.InputText("Model slug", ref slug, 128))
             {
                 config.Model = slug.Trim();
                 dirty = true;
             }
-
-            ImGui.TextDisabled("Any OpenRouter model id, e.g. vendor/model or vendor/model:free.");
+            Hint("Any OpenRouter model id, e.g. vendor/model or vendor/model:free.");
         }
 
-        // API key is kept in a UI-only buffer until edited; it is never re-displayed.
-        if (apiKeyBuffer.Length == 0 && !string.IsNullOrEmpty(config.ApiKey))
-            ImGui.TextDisabled("API key is set. Type a new key to replace it.");
+        // The API key is kept in a UI-only buffer until edited; it is never shown again.
         var key = apiKeyBuffer;
-        ImGui.SetNextItemWidth(320);
-        if (ImGui.InputText("API Key", ref key, 256, ImGuiInputTextFlags.Password))
+        ImGui.SetNextItemWidth(field);
+        if (ImGui.InputText("API key", ref key, 256, ImGuiInputTextFlags.Password))
         {
             apiKeyBuffer = key;
             if (key.Length > 0)
@@ -232,12 +409,34 @@ public class BabelWindow : Window, IDisposable
                 dirty = true;
             }
         }
+        if (apiKeyBuffer.Length == 0 && !string.IsNullOrEmpty(config.ApiKey))
+            Kos.HelpMarker("A key is set. Type a new one to replace it.");
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Text("Languages");
-        ImGui.Spacing();
+        using (ImRaii.Disabled(testing))
+            if (MaterialKos.Button(testing ? "Testing...##test" : "Test connection##test", MaterialButton.Tonal, FontAwesomeIcon.PlugCircleCheck))
+                _ = TestAsync();
+        if (!testing && !string.IsNullOrEmpty(testResult))
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            using (ImRaii.PushColor(ImGuiCol.Text, testResult.StartsWith("OK") ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed))
+                ImGui.TextWrapped(testResult);
+        }
 
+        // 02 Rate limit
+        Kos.Section("Rate limit", "02");
+        var interval = config.RequestIntervalSeconds;
+        ImGui.SetNextItemWidth(field);
+        if (ImGui.SliderFloat("Seconds between requests", ref interval, Configuration.MinRequestInterval, Configuration.MaxRequestInterval, "%.1f s"))
+        {
+            config.RequestIntervalSeconds = Math.Clamp(interval, Configuration.MinRequestInterval, Configuration.MaxRequestInterval);
+            plugin.ApplyRateLimit();
+            dirty = true;
+        }
+        Hint($"At most {60f / config.RequestIntervalSeconds:0.#} requests a minute; lines beyond that wait their turn (up to 8 incoming, the rest are skipped). Phrasebook and memory answers need no request and never wait. OpenRouter allows 20 a minute on free models.");
+
+        // 03 Languages
+        Kos.Section("Languages", "03");
         var nativeIndex = Languages.IndexOf(config.NativeLanguage);
         ImGui.SetNextItemWidth(200);
         if (ImGui.Combo("Translate incoming into", ref nativeIndex, Languages.All))
@@ -245,10 +444,10 @@ public class BabelWindow : Window, IDisposable
             config.NativeLanguage = Languages.All[nativeIndex];
             dirty = true;
         }
-
+        ImGui.TextUnformatted("Languages you write in (the first is the default target)");
         for (var i = 0; i < config.KnownLanguages.Count; i++)
         {
-            ImGui.PushID(i);
+            using var lid = ImRaii.PushId(i);
             var langIndex = Languages.IndexOf(config.KnownLanguages[i]);
             ImGui.SetNextItemWidth(200);
             if (ImGui.Combo("##lang", ref langIndex, Languages.All))
@@ -257,113 +456,99 @@ public class BabelWindow : Window, IDisposable
                 dirty = true;
             }
             ImGui.SameLine();
-            if (ImGui.Button("Remove"))
+            if (MaterialKos.Button("Remove##rm", MaterialButton.Text, FontAwesomeIcon.Trash))
             {
                 config.KnownLanguages.RemoveAt(i);
                 dirty = true;
-                ImGui.PopID();
                 break;
             }
-            ImGui.PopID();
         }
-        if (ImGui.Button("+ Add known language"))
+        if (MaterialKos.Button("Add language##add", MaterialButton.Tonal, FontAwesomeIcon.Plus))
         {
             config.KnownLanguages.Add(
                 Languages.All.FirstOrDefault(l => !config.KnownLanguages.Contains(l)) ?? Languages.All[0]);
             dirty = true;
         }
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-
-        ImGui.TextWrapped("When enabled, messages from selected channels, including private and group chat, are sent to the configured LLM provider. The provider may retain or process them under its privacy policy.");
+        // 04 Incoming chat
+        Kos.Section("Incoming chat", "04");
+        Kos.Callout("When this is on, messages from the channels picked below, private and group chat included, are sent to the configured LLM provider, which may keep or process them under its privacy policy.", ImGuiColors.DalamudOrange);
         var translateIncoming = config.TranslateIncoming;
-        if (ImGui.Checkbox("Translate incoming chat", ref translateIncoming))
+        if (MaterialKos.Switch("Translate incoming chat", ref translateIncoming))
         {
             config.TranslateIncoming = translateIncoming;
             dirty = true;
         }
+        Hint("Translations appear in the Chat tab of this window only, never in game chat.");
+        ImGui.TextUnformatted("Watched channels");
+        dirty |= DrawChannelChips(config);
 
-        ImGui.Text("Watched channels");
-        foreach (var channel in Configuration.DefaultChannels())
-        {
-            var watched = config.WatchedChannels.Contains(channel);
-            if (ImGui.Checkbox($"{(XivChatType)channel}##channel{channel}", ref watched))
-            {
-                if (watched) config.WatchedChannels.Add(channel);
-                else config.WatchedChannels.RemoveAll(value => value == channel);
-                dirty = true;
-            }
-        }
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Text("Phrasebook and memory (fewer requests)");
-        ImGui.Spacing();
-
+        // 05 Phrasebook and memory
+        Kos.Section("Phrasebook and memory", "05");
         var usePhrasebook = config.UsePhrasebook;
-        if (ImGui.Checkbox($"Built-in phrasebook ({PhraseBook.Count} common lines)", ref usePhrasebook))
+        if (MaterialKos.Switch($"Built-in phrasebook ({PhraseBook.Count} common lines)", ref usePhrasebook))
         {
             config.UsePhrasebook = usePhrasebook;
             dirty = true;
         }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Lines like \"よろしくお願いします\" or \"thanks for the party\" are answered without a request. Game terms in longer lines (零式, 頭割り, tank swap...) are passed to the model so they come out the same every time. Japanese and English only.");
+        Kos.HelpMarker("Lines like \"よろしくお願いします\" or \"thanks for the party\" are answered without a request. Game terms in longer lines (零式, 頭割り, tank swap...) are passed to the model so they come out the same every time. Japanese and English only.");
 
         var useMemory = config.UseMemory;
         var memory = plugin.Translator.Memory;
-        if (ImGui.Checkbox($"Remember translations ({memory.Count} saved, {memory.HitsThisSession} reused this session)", ref useMemory))
+        if (MaterialKos.Switch($"Remember translations ({memory.Count} saved, {memory.HitsThisSession} reused this session)", ref useMemory))
         {
             config.UseMemory = useMemory;
             dirty = true;
         }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"Every reply from the model is kept on this PC (translation-memory.json in the plugin's config folder) so the same line in the same language and tone is never paid for twice. Lines over {TranslationMemory.MaxSourceLength} characters are not kept; the oldest go first after {TranslationMemory.Capacity}.");
-        ImGui.SameLine();
-        if (ImGui.Button("Clear memory"))
+        Kos.HelpMarker($"Every reply from the model is kept on this PC (translation-memory.json in the plugin's config folder) so the same line in the same language and tone is never paid for twice. Lines over {TranslationMemory.MaxSourceLength} characters are not kept; the oldest go first after {TranslationMemory.Capacity}.");
+        if (MaterialKos.Button("Clear memory##mem", MaterialButton.Outlined, FontAwesomeIcon.Eraser))
         {
             memory.Clear();
             memory.Save();
         }
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Text("Discord (through the Discord Bridge plugin)");
-        ImGui.Spacing();
-
+        // 06 Discord
+        Kos.Section("Discord", "06");
         var relay = plugin.Translator.Relay;
         var bridge = relay.BridgeVersion();
-        ImGui.TextDisabled(bridge is null
-            ? "Discord Bridge is not loaded: nothing can be sent."
-            : $"Discord Bridge is loaded (API {bridge}). Translations go to its channels set to the \"ipc\" chat type, posted as {DiscordRelay.SenderName}.");
+        if (bridge is null)
+            Kos.Badge("Discord Bridge not loaded", ImGuiColors.DalamudGrey);
+        else
+            Kos.Badge($"Discord Bridge loaded · API {bridge}", ImGuiColors.HealerGreen);
+        Hint(bridge is null
+            ? "Nothing can be sent until the Discord Bridge plugin is loaded."
+            : $"Translations go to its channels set to the \"ipc\" chat type, posted as {DiscordRelay.SenderName}.");
 
         var relayIn = config.RelayIncomingToDiscord;
-        if (ImGui.Checkbox("Send incoming translations to Discord", ref relayIn))
+        if (MaterialKos.Switch("Send incoming translations to Discord", ref relayIn))
         {
             config.RelayIncomingToDiscord = relayIn;
             dirty = true;
         }
         var relayOut = config.RelayOutgoingToDiscord;
-        if (ImGui.Checkbox("Send my outgoing translations to Discord", ref relayOut))
+        if (MaterialKos.Switch("Send my outgoing translations to Discord", ref relayOut))
         {
             config.RelayOutgoingToDiscord = relayOut;
             dirty = true;
         }
-        if (ImGui.Button("Send a test line"))
+        if (MaterialKos.Button("Send a test line##discord", MaterialButton.Tonal, FontAwesomeIcon.PaperPlane))
             relay.Send(DiscordFormat.Outgoing("Japanese", "テスト", "Babel14 test line"));
-        ImGui.SameLine();
-        ImGui.TextDisabled(relay.Status);
+        if (!string.IsNullOrEmpty(relay.Status))
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled(relay.Status);
+        }
 
-        ImGui.Spacing();
-        ImGui.BeginDisabled(testing);
-        if (ImGui.Button("Test connection", new Vector2(140, 0)))
-            _ = TestAsync();
-        ImGui.EndDisabled();
-        if (testing)
-            ImGui.TextDisabled("testing...");
-        else if (!string.IsNullOrEmpty(testResult))
-            ImGui.TextWrapped(testResult);
+        // 07 Window
+        Kos.Section("Window", "07");
+        var frosted = config.FrostedWindow;
+        if (MaterialKos.Switch("Frosted window", ref frosted))
+        {
+            config.FrostedWindow = frosted;
+            dirty = true;
+        }
+        Kos.HelpMarker("Blurs the game behind this window. Off by default.");
 
         if (dirty)
         {
@@ -371,6 +556,33 @@ public class BabelWindow : Window, IDisposable
             catch (ArgumentException ex) { baseUrlError = ex.Message; }
             config.Save();
         }
+    }
+
+    /// <summary>One chip per channel, flowing onto new lines at the window edge. True when the set changed.</summary>
+    private static bool DrawChannelChips(Configuration config)
+    {
+        var changed = false;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var first = true;
+        foreach (var channel in Configuration.DefaultChannels())
+        {
+            var name = ((XivChatType)channel).ToString();
+            var watched = config.WatchedChannels.Contains(channel);
+            // Chip width as MaterialKos draws it: text + 2 x half a frame of padding + the tick when selected.
+            var h = ImGui.GetFrameHeight();
+            var w = ImGui.CalcTextSize(name).X + h + (watched ? MathF.Round(h * 0.55f) : 0);
+            if (!first && ImGui.GetItemRectMax().X + spacing + w <= right)
+                ImGui.SameLine();
+            first = false;
+            if (MaterialKos.Chip($"{name}##ch{channel}", ref watched))
+            {
+                if (watched) config.WatchedChannels.Add(channel);
+                else config.WatchedChannels.RemoveAll(value => value == channel);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     private async Task TestAsync()
