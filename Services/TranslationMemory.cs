@@ -13,7 +13,7 @@ namespace Babel14.Services;
 /// </summary>
 public sealed class TranslationMemory
 {
-    public const int Capacity = 2000;
+    public const int Capacity = 20000;
 
     /// <summary>Lines longer than this are not kept: they rarely repeat, and short lines are where the savings are.</summary>
     public const int MaxSourceLength = 120;
@@ -24,6 +24,10 @@ public sealed class TranslationMemory
         public string Target { get; set; } = string.Empty;
         public string Translation { get; set; } = string.Empty;
         public int Tone { get; set; } = -1; // -1 = the speaker's own tone (incoming)
+
+        /// <summary>Romaji of the Japanese side; "" when there is none. Null only in entries saved before romaji
+        /// existed: a line that needs romaji then counts as not remembered, so it is asked for once more.</summary>
+        public string? Romaji { get; set; }
         public long LastUsedUnix { get; set; }
         public int Hits { get; set; }
     }
@@ -46,22 +50,30 @@ public sealed class TranslationMemory
     private static string KeyOf(string source, string target, Tone? tone) =>
         $"{target.Trim().ToLowerInvariant()}|{(tone is { } t ? (int)t : -1)}|{PhraseBook.Key(source)}";
 
-    public string? Lookup(string source, string target, Tone? tone, DateTimeOffset now)
+    public string? Lookup(string source, string target, Tone? tone, DateTimeOffset now) =>
+        Recall(source, target, tone, now, needRomaji: false)?.Translation;
+
+    /// <summary>
+    /// The remembered translation and its romaji. With <paramref name="needRomaji"/>, an entry saved before romaji
+    /// existed is a miss (and not counted), so the model is asked once and the reply replaces it.
+    /// </summary>
+    public (string Translation, string Romaji)? Recall(string source, string target, Tone? tone, DateTimeOffset now, bool needRomaji)
     {
         var key = KeyOf(source, target, tone);
         lock (gate)
         {
             if (!entries.TryGetValue(key, out var e)) return null;
+            if (needRomaji && e.Romaji is null) return null;
             e.LastUsedUnix = now.ToUnixTimeSeconds();
             e.Hits++;
             HitsThisSession++;
             dirty = true;
-            return e.Translation;
+            return (e.Translation, e.Romaji ?? string.Empty);
         }
     }
 
-    /// <summary>Keeps a model reply. Empty, too long or pass-through replies are not kept.</summary>
-    public bool Remember(string source, string target, Tone? tone, string translation, DateTimeOffset now)
+    /// <summary>Keeps a model reply, with its romaji ("" when the line has none). Empty, too long or pass-through replies are not kept.</summary>
+    public bool Remember(string source, string target, Tone? tone, string translation, DateTimeOffset now, string romaji = "")
     {
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(translation)) return false;
         if (source.Trim().Length > MaxSourceLength || PhraseBook.Key(source).Length == 0) return false;
@@ -76,13 +88,13 @@ public sealed class TranslationMemory
                 Translation = translation.Trim(),
                 Tone = tone is { } t ? (int)t : -1,
                 LastUsedUnix = now.ToUnixTimeSeconds(),
+                Romaji = (romaji ?? string.Empty).Trim(),
             };
 
-            if (entries.Count > Capacity)
-            {
-                foreach (var old in entries.OrderBy(p => p.Value.LastUsedUnix).Take(entries.Count - Capacity).Select(p => p.Key).ToList())
-                    entries.Remove(old);
-            }
+            // One new entry pushes out at most one old one: a linear scan for the least recently used, not a sort
+            // of all 20,000 under the lock the framework thread's lookups wait on.
+            while (entries.Count > Capacity)
+                entries.Remove(entries.MinBy(p => p.Value.LastUsedUnix).Key);
 
             dirty = true;
             return true;

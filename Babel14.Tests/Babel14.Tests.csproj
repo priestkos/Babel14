@@ -23,6 +23,7 @@
     <Compile Include="..\Services\TranslationFeed.cs" Link="TranslationFeed.cs" />
     <Compile Include="..\Services\LlmClient.cs" Link="LlmClient.cs" />
     <Compile Include="..\Services\TextMatch.cs" Link="TextMatch.cs" />
+    <Compile Include="..\Services\Romaji.cs" Link="Romaji.cs" />
     <Compile Include="..\Services\Languages.cs" Link="Languages.cs" />
     <Compile Include="..\Services\Models.cs" Link="Models.cs" />
     <Compile Include="..\Services\ErrorThrottle.cs" Link="ErrorThrottle.cs" />

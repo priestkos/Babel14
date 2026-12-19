@@ -103,6 +103,66 @@ public static class PhraseBook
         ("ハウジング", "housing"), ("FC", "free company"), ("PT", "party"))
         .Concat(new[] { ("極", "Extreme", false), ("絶", "Ultimate", false) }).ToArray();
 
+    /// <summary>
+    /// Romaji for every Japanese line above (sources and answers), keyed like the lines themselves, so a phrasebook
+    /// answer shows romaji in the window too. Hepburn as players type it: ou/uu for long vowels, no macrons.
+    /// A test asserts every Japanese line here has an entry.
+    /// </summary>
+    private static readonly Dictionary<string, string> RomajiTable = new[]
+    {
+        ("よろしくお願いします", "yoroshiku onegaishimasu"), ("よろしくおねがいします", "yoroshiku onegaishimasu"),
+        ("宜しくお願いします", "yoroshiku onegaishimasu"), ("よろしくお願いいたします", "yoroshiku onegai itashimasu"),
+        ("よろしくです", "yoroshiku desu"), ("よろです", "yoro desu"), ("よろしく", "yoroshiku"),
+        ("お疲れ様でした", "otsukaresama deshita"), ("お疲れさまでした", "otsukaresama deshita"),
+        ("おつかれさまでした", "otsukaresama deshita"), ("お疲れ様です", "otsukaresama desu"),
+        ("おつかれさまです", "otsukaresama desu"), ("お疲れ様", "otsukaresama"), ("おつかれさま", "otsukaresama"),
+        ("お疲れ", "otsukare"), ("おつかれ", "otsukare"), ("おつ", "otsu"), ("乙", "otsu"),
+        ("ありがとうございました", "arigatou gozaimashita"), ("ありがとうございます", "arigatou gozaimasu"),
+        ("ありがとう", "arigatou"), ("ありでした", "ari deshita"), ("ありです", "ari desu"),
+        ("あざす", "azasu"), ("あざっす", "azassu"),
+        ("PTありがとうございました", "PT arigatou gozaimashita"), ("PTありでした", "PT ari deshita"),
+        ("すみません", "sumimasen"), ("すいません", "suimasen"), ("ごめんなさい", "gomen nasai"), ("ごめん", "gomen"),
+        ("すまん", "suman"), ("申し訳ありません", "moushiwake arimasen"),
+        ("了解です", "ryoukai desu"), ("了解しました", "ryoukai shimashita"), ("了解", "ryoukai"),
+        ("りょうかい", "ryoukai"), ("りょ", "ryo"), ("かしこまりました", "kashikomarimashita"),
+        ("大丈夫です", "daijoubu desu"), ("大丈夫", "daijoubu"), ("だいじょうぶ", "daijoubu"),
+        ("ドンマイ", "donmai"), ("どんまい", "donmai"), ("ドンマイです", "donmai desu"),
+        ("初見です", "shoken desu"), ("初見", "shoken"),
+        ("予習済みです", "yoshuu-zumi desu"), ("予習済み", "yoshuu-zumi"), ("予習してきました", "yoshuu shite kimashita"),
+        ("少々お待ちください", "shoushou omachi kudasai"), ("少々お待ちを", "shoushou omachi wo"), ("少々", "shoushou"),
+        ("ちょっと待って", "chotto matte"), ("待って", "matte"),
+        ("離席します", "riseki shimasu"), ("ちょっと離席", "chotto riseki"), ("離席", "riseki"),
+        ("少し離席します", "sukoshi riseki shimasu"),
+        ("戻りました", "modorimashita"), ("ただいま", "tadaima"), ("おかえりなさい", "okaeri nasai"), ("おかえり", "okaeri"),
+        ("落ちます", "ochimasu"), ("そろそろ落ちます", "sorosoro ochimasu"), ("落ちるね", "ochiru ne"),
+        ("おやすみなさい", "oyasumi nasai"), ("おやすみ", "oyasumi"),
+        ("こんにちは", "konnichiwa"), ("こんばんは", "konbanwa"), ("おはようございます", "ohayou gozaimasu"), ("おはよう", "ohayou"),
+        ("楽しかったです", "tanoshikatta desu"), ("楽しかった", "tanoshikatta"),
+        ("またよろしくお願いします", "mata yoroshiku onegaishimasu"), ("またよろしく", "mata yoroshiku"),
+        ("おめでとうございます", "omedetou gozaimasu"), ("おめでとう", "omedetou"), ("おめ", "ome"),
+        ("ナイス", "naisu"), ("ないす", "naisu"), ("ナイスです", "naisu desu"),
+        ("気にしないでください", "ki ni shinaide kudasai"),
+        ("草", "kusa"), ("はい", "hai"), ("いいえ", "iie"),
+    }.GroupBy(p => Key(p.Item1)).ToDictionary(g => g.Key, g => g.First().Item2);
+
+    /// <summary>
+    /// The romaji of a Japanese phrasebook line (a source spelling or an answer), or null for any other text. The
+    /// line's own end punctuation is kept on the romaji, so "ありがとう！" reads "arigatou!".
+    /// </summary>
+    public static string? RomajiOf(string? japanese)
+    {
+        var key = Key(japanese);
+        if (key.Length == 0 || !RomajiTable.TryGetValue(key, out var romaji)) return null;
+        var trimmed = (japanese ?? string.Empty).Trim();
+        var end = trimmed.Length > 0 && trimmed[^1] is '!' or '！' ? "!" : trimmed.Length > 0 && trimmed[^1] is '?' or '？' ? "?" : string.Empty;
+        return romaji + end;
+    }
+
+    /// <summary>Every Japanese line in the phrasebook, sources and answers, for the romaji coverage test.</summary>
+    public static IEnumerable<string> JapaneseLines =>
+        JapaneseToEnglish.SelectMany(e => e.Sources)
+            .Concat(EnglishToJapanese.SelectMany(e => new[] { e.Casual, e.Polite }));
+
     private static IEnumerable<(string, string, bool)> Terms(params (string Japanese, string English)[] both) =>
         both.Select(t => (t.Japanese, t.English, true));
 

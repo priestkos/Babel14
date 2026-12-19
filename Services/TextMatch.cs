@@ -29,6 +29,38 @@ public static class TextMatch
         return string.Equals(sb.ToString().Trim(), localPlayerName.Trim(), System.StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The sender as the window shows it: "Name@World" for a player from another world, the bare name otherwise.
+    /// The raw sender text glues the world onto the name ("Forzenmushroom OtterBahamut") and carries the game's
+    /// private-use glyphs (party/alliance slot, cross-world icon), so the name and world come from the sender's
+    /// player link when it has one, and the world is shown only when the game itself showed it.
+    /// </summary>
+    public static string DisplaySender(string? playerName, string? world, string? rawSender)
+    {
+        var raw = StripGameGlyphs(rawSender ?? string.Empty);
+        var name = playerName?.Trim() ?? string.Empty;
+        if (name.Length == 0)
+            return raw;
+
+        var home = world?.Trim() ?? string.Empty;
+        var shownWorld = home.Length > 0 && !string.Equals(raw, name, System.StringComparison.Ordinal)
+                         && raw.EndsWith(home, System.StringComparison.Ordinal);
+        return shownWorld ? $"{name}@{home}" : name;
+    }
+
+    /// <summary>Drops FFXIV's private-use glyphs (U+E000-U+F8FF) and trims.</summary>
+    public static string StripGameGlyphs(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (c is < '\uE000' or > '\uF8FF')
+                sb.Append(c);
+        }
+
+        return sb.ToString().Trim();
+    }
+
     public static bool Same(string left, string right) =>
         Normalise(left) is { Length: > 0 } a && a == Normalise(right);
 

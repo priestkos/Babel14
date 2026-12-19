@@ -217,10 +217,16 @@ public sealed class BabelWindow : Window, IDisposable
                 var timeW = ImGui.CalcTextSize(time).X;
                 draw.AddText(new Vector2(right - timeW, start.Y), ImGui.GetColorU32(ImGuiCol.TextDisabled), time);
 
+                // Romaji sits under whichever side is Japanese: the translation (into Japanese) or the original.
+                var romajiUnderTranslation = e.Romaji.Length > 0 && Romaji.HasJapanese(e.Translated);
                 ImGui.TextWrapped(e.Translated);
+                if (romajiUnderTranslation)
+                    DrawRomaji(e.Romaji);
                 if (e.Original.Length > 0)
                     using (ImRaii.PushColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled)))
                         ImGui.TextWrapped(e.Original);
+                if (e.Romaji.Length > 0 && !romajiUnderTranslation)
+                    DrawRomaji(e.Romaji);
                 ImGui.Unindent(indent);
             }
             var end = ImGui.GetItemRectMax();
@@ -231,6 +237,7 @@ public sealed class BabelWindow : Window, IDisposable
                 {
                     if (ImGui.Selectable("Copy translation")) ImGui.SetClipboardText(e.Translated);
                     if (e.Original.Length > 0 && ImGui.Selectable("Copy original")) ImGui.SetClipboardText(e.Original);
+                    if (e.Romaji.Length > 0 && ImGui.Selectable("Copy romaji")) ImGui.SetClipboardText(e.Romaji);
                 }
             }
             ImGui.Spacing();
@@ -242,6 +249,13 @@ public sealed class BabelWindow : Window, IDisposable
                 ImGui.SetScrollHereY(1f);
             shownVersion = feed.Version;
         }
+    }
+
+    /// <summary>Romaji in the accent colour, so it reads as a reading aid and not as a third message.</summary>
+    private static void DrawRomaji(string romaji)
+    {
+        using (ImRaii.PushColor(ImGuiCol.Text, KosColor.FoxfireGold with { W = 0.75f }))
+            ImGui.TextWrapped(romaji);
     }
 
     private void DrawCompose(float inputH)
@@ -500,7 +514,7 @@ public sealed class BabelWindow : Window, IDisposable
             config.UseMemory = useMemory;
             dirty = true;
         }
-        Kos.HelpMarker($"Every reply from the model is kept on this PC (translation-memory.json in the plugin's config folder) so the same line in the same language and tone is never paid for twice. Lines over {TranslationMemory.MaxSourceLength} characters are not kept; the oldest go first after {TranslationMemory.Capacity}.");
+        Kos.HelpMarker($"Every reply from the model is kept on this PC (translation-memory.json in the plugin's config folder) so the same line in the same language and tone is never paid for twice. Lines over {TranslationMemory.MaxSourceLength} characters are not kept; the oldest go first after {TranslationMemory.Capacity:N0}. Romaji is kept with each Japanese line.");
         if (MaterialKos.Button("Clear memory##mem", MaterialButton.Outlined, FontAwesomeIcon.Eraser))
         {
             memory.Clear();

@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
 
 namespace Babel14.Services;
@@ -54,10 +56,19 @@ public sealed class ChatTranslator : IDisposable
     public Translation? Cached(string text, string targetLanguage, Tone? tone)
     {
         var config = plugin.Configuration;
+        var romaji = Romaji.For(text, targetLanguage);
         if (config.UsePhrasebook && PhraseBook.Lookup(text, targetLanguage, tone) is { } phrase)
-            return new Translation(phrase, TranslationSource.Phrasebook);
-        if (config.UseMemory && memory.Lookup(text, targetLanguage, tone, DateTimeOffset.UtcNow) is { } remembered)
-            return new Translation(remembered, TranslationSource.Memory);
+        {
+            var r = romaji switch
+            {
+                RomajiOf.Message => PhraseBook.RomajiOf(text),
+                RomajiOf.Translation => PhraseBook.RomajiOf(phrase),
+                _ => null,
+            };
+            return new Translation(phrase, TranslationSource.Phrasebook, r ?? string.Empty);
+        }
+        if (config.UseMemory && memory.Recall(text, targetLanguage, tone, DateTimeOffset.UtcNow, romaji != RomajiOf.None) is { } remembered)
+            return new Translation(remembered.Translation, TranslationSource.Memory, remembered.Romaji);
         return null;
     }
 
@@ -73,14 +84,19 @@ public sealed class ChatTranslator : IDisposable
             return;
 
         var text = msg.Message.TextValue;
-        var senderName = msg.Sender.TextValue;
+        var rawSender = msg.Sender.TextValue;
         if (string.IsNullOrWhiteSpace(text))
             return;
 
         // The user's own lines (e.g. a pasted outgoing translation) come back on the watched
         // channel; never send them to the model again.
-        if (TextMatch.IsLocalPlayer(senderName, Plugin.ObjectTable.LocalPlayer?.Name.TextValue))
+        var player = msg.Sender.Payloads.OfType<PlayerPayload>().FirstOrDefault();
+        var localName = Plugin.ObjectTable.LocalPlayer?.Name.TextValue;
+        if (TextMatch.IsLocalPlayer(rawSender, localName) || TextMatch.IsLocalPlayer(player?.PlayerName ?? string.Empty, localName))
             return;
+
+        // "Name@World" from the player link, not the raw text that glues the world onto the name.
+        var senderName = TextMatch.DisplaySender(player?.PlayerName, player?.World.ValueNullable?.Name.ExtractText(), rawSender);
 
         // shortcut: an English reader skips every Latin-script line, so French/German/Spanish/Malay go
         // untranslated too (user's choice); upgrade to a language detector if those are ever wanted.
@@ -122,7 +138,7 @@ public sealed class ChatTranslator : IDisposable
     private void DeliverIncoming(XivChatType type, string senderName, string original, Translation translated)
     {
         var channel = DiscordFormat.ChannelName((int)(ushort)type);
-        Feed.Add(new FeedEntry(DateTimeOffset.Now, FeedKind.Incoming, channel, senderName, original, translated.Text, translated.From));
+        Feed.Add(new FeedEntry(DateTimeOffset.Now, FeedKind.Incoming, channel, senderName, original, translated.Text, translated.From, translated.Romaji));
         var config = plugin.Configuration;
         if (config.RelayIncomingToDiscord)
             relay.Send(DiscordFormat.Incoming(channel, senderName, translated.Text, original));
@@ -199,13 +215,16 @@ public sealed class ChatTranslator : IDisposable
         var config = plugin.Configuration;
         LlmClient.ValidateBaseUrl(config.ApiBaseUrl);
         var glossary = config.UsePhrasebook ? PhraseBook.GlossaryFor(text, targetLanguage) : null;
-        var translated = await llm.TranslateAsync(config.Model, LlmClient.SystemPrompt(targetLanguage, tone, glossary), text, token)
+        var romajiOf = Romaji.For(text, targetLanguage);
+        var reply = await llm.TranslateAsync(config.Model, LlmClient.SystemPrompt(targetLanguage, tone, glossary, romajiOf), text, token)
             .ConfigureAwait(false);
+        // The romaji line is split off here, so the translation (what is copied) is the Japanese alone.
+        var (translated, romaji) = romajiOf == RomajiOf.None ? (reply, string.Empty) : Romaji.Split(reply);
 
-        if (config.UseMemory && !TextMatch.Same(translated, text) && memory.Remember(text, targetLanguage, tone, translated, DateTimeOffset.UtcNow))
+        if (config.UseMemory && !TextMatch.Same(translated, text) && memory.Remember(text, targetLanguage, tone, translated, DateTimeOffset.UtcNow, romaji))
             SaveMemorySoon();
 
-        return new Translation(translated, TranslationSource.Model);
+        return new Translation(translated, TranslationSource.Model, romaji);
     }
 
     private void SaveMemorySoon()
@@ -243,7 +262,7 @@ public sealed class ChatTranslator : IDisposable
     /// <summary>Your own translation, added to the feed and (when switched on) sent to Discord. Framework thread only.</summary>
     public void PublishOutgoing(string original, string targetLanguage, Translation translated)
     {
-        Feed.Add(new FeedEntry(DateTimeOffset.Now, FeedKind.Outgoing, targetLanguage, string.Empty, original, translated.Text, translated.From));
+        Feed.Add(new FeedEntry(DateTimeOffset.Now, FeedKind.Outgoing, targetLanguage, string.Empty, original, translated.Text, translated.From, translated.Romaji));
         if (plugin.Configuration.RelayOutgoingToDiscord)
             relay.Send(DiscordFormat.Outgoing(targetLanguage, translated.Text, original));
     }

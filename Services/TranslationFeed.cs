@@ -11,7 +11,8 @@ public enum TranslationSource
     Model,
 }
 
-public readonly record struct Translation(string Text, TranslationSource From);
+/// <summary>A translation and, when one side is Japanese, its romaji (shown in the window, never copied).</summary>
+public readonly record struct Translation(string Text, TranslationSource From, string Romaji = "");
 
 public enum FeedKind
 {
@@ -20,7 +21,8 @@ public enum FeedKind
     Error = 2,
 }
 
-/// <summary>One line in the Babel14 window: who said it, where, the original and the translation.</summary>
+/// <summary>One line in the Babel14 window: who said it, where, the original, the translation and the romaji of
+/// whichever side is Japanese (empty when neither is).</summary>
 public sealed record FeedEntry(
     DateTimeOffset Time,
     FeedKind Kind,
@@ -28,7 +30,8 @@ public sealed record FeedEntry(
     string Sender,
     string Original,
     string Translated,
-    TranslationSource From);
+    TranslationSource From,
+    string Romaji = "");
 
 /// <summary>
 /// Where every translation goes: a bounded list shown in the Babel14 window, never game chat (the user's decision,
@@ -60,6 +63,7 @@ public sealed class TranslationFeed
             Sender = Bound(entry.Sender, MaxNameLength),
             Original = Bound(entry.Original, MaxTextLength),
             Translated = Bound(entry.Translated, MaxTextLength),
+            Romaji = Bound(entry.Romaji, MaxTextLength),
         };
         lock (gate)
         {
