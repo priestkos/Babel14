@@ -112,6 +112,10 @@ public sealed class LlmClient : IDisposable
         {
             model,
             temperature = 0.1,
+            // A chat line needs no reasoning: measured on OpenRouter, reasoning models spent 215-1,255 tokens
+            // (7-14 s, some past the timeout) before a one-line answer, and 0.8-2.4 s with this off. Sent only to
+            // OpenRouter, whose API documents the switch; null is omitted, so other backends see no unknown field.
+            reasoning = IsOpenRouter(root) ? new { enabled = false } : null,
             messages = new object[]
             {
                 new { role = "system", content = systemPrompt },
@@ -182,6 +186,9 @@ public sealed class LlmClient : IDisposable
 
         return TranslateAsync(model, SystemPrompt("English"), "Hello, nice to meet you!", cancellationToken);
     }
+
+    private static bool IsOpenRouter(string root) =>
+        Uri.TryCreate(root, UriKind.Absolute, out var uri) && string.Equals(uri.Host, "openrouter.ai", StringComparison.OrdinalIgnoreCase);
 
     private static Uri CombineUrl(string root, string relative)
     {

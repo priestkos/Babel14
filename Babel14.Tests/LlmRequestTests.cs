@@ -77,6 +77,24 @@ public class LlmRequestTests
         Assert.True(ex.Message.Length < 400, "provider body must be truncated");
     }
 
+    // Reasoning models spent 215-1,255 tokens thinking about one chat line (7-14 s, some past the 20 s timeout);
+    // OpenRouter's switch turns that off. Other backends get no unknown field they might reject.
+    [Theory]
+    [InlineData("https://openrouter.ai/api/v1", true)]
+    [InlineData("https://OpenRouter.ai/api/v1/", true)]
+    [InlineData("https://api.openai.com/v1", false)]
+    [InlineData("http://localhost:11434/v1", false)]
+    [InlineData("https://openrouter.ai.example.invalid/v1", false)]
+    public async Task ReasoningIsSwitchedOffOnlyForOpenRouter(string baseUrl, bool expected)
+    {
+        var h = new Capture();
+        using var llm = new LlmClient(h);
+        llm.Configure(baseUrl, "k");
+        await llm.TranslateAsync("m", "s", "hello");
+        Assert.Equal(expected, h.Body.Contains("\"reasoning\":{\"enabled\":false}"));
+        Assert.Equal(expected, h.Body.Contains("reasoning"));
+    }
+
     [Fact]
     public async Task TestWithoutAKeySendsNothing()
     {
