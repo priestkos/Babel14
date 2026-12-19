@@ -40,6 +40,30 @@ public class PhrasebookSelectorTests
         }));
 
     [Fact]
+    public void TheSelectorOffersAFullBook()
+    {
+        Assert.True(PhraseBook.Phrases.Count >= 90, PhraseBook.Phrases.Count.ToString());
+        Assert.All(PhraseBook.Groups, g => Assert.True(PhraseBook.Phrases.Count(p => p.Group == g) >= 5, g));
+    }
+
+    [Fact]
+    public void EveryAnswerAlsoReadsBackInEnglish() =>
+        // A Japanese player typing a selector line gets it translated with no request too.
+        Assert.All(PhraseBook.Phrases, p =>
+        {
+            Assert.NotNull(PhraseBook.Lookup(p.Casual, "English", null));
+            Assert.NotNull(PhraseBook.Lookup(p.Polite, "English", null));
+        });
+
+    [Fact]
+    public void RomajiIsLatinOnly() =>
+        Assert.All(PhraseBook.Phrases, p =>
+        {
+            Assert.False(Romaji.HasJapanese(p.CasualRomaji), p.CasualRomaji);
+            Assert.False(Romaji.HasJapanese(p.PoliteRomaji), p.PoliteRomaji);
+        });
+
+    [Fact]
     public void NoSpellingBelongsToTwoPhrases()
     {
         var keys = PhraseBook.Phrases.SelectMany(p => p.Spellings).Select(PhraseBook.Key).ToList();
