@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
@@ -32,6 +33,17 @@ public sealed class BabelWindow : Window, IDisposable
     private bool sending;
     private int shownVersion = -1;
     private bool selectChat;
+
+    // Phrasebook tab state
+    private string phraseFilter = string.Empty;
+    private string phraseStatus = string.Empty;
+
+    // Saved tab state: the list is rebuilt only when the memory changes.
+    public const int SavedShown = 100;
+    private string savedFilter = string.Empty;
+    private int savedVersion = -1;
+    private IReadOnlyList<TranslationMemory.Entry> saved = Array.Empty<TranslationMemory.Entry>();
+    private TranslationMemory.Entry? savedMenuEntry;
 
     // Settings tab state
     private string apiKeyBuffer = string.Empty;
@@ -112,6 +124,16 @@ public sealed class BabelWindow : Window, IDisposable
         if (ImGui.BeginTabItem(chatLabel, chatFlags))
         {
             DrawChatTab(feed);
+            ImGui.EndTabItem();
+        }
+        if (ImGui.BeginTabItem("Phrasebook###phrasebook"))
+        {
+            DrawPhrasebookTab();
+            ImGui.EndTabItem();
+        }
+        if (ImGui.BeginTabItem("Saved###saved"))
+        {
+            DrawSavedTab();
             ImGui.EndTabItem();
         }
         if (ImGui.BeginTabItem("Settings###settings"))
@@ -346,6 +368,179 @@ public sealed class BabelWindow : Window, IDisposable
         {
             sending = false;
         }
+    }
+
+    // ---------------------------------------------------------------- Phrasebook tab
+
+    /// <summary>
+    /// The built-in English -> Japanese lines, grouped by what they are for, most used first. Clicking a Japanese line
+    /// copies it (the Japanese only) and adds it to the Chat feed, exactly like Translate &amp; copy; no request is made.
+    /// </summary>
+    private void DrawPhrasebookTab()
+    {
+        Hint("Click a Japanese line to copy it and add it to the Chat feed (no request). Casual suits party chat, Polite strangers and PF parties. The romaji is shown, never copied.");
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##phraseFilter", "Filter (English, Japanese or romaji)...", ref phraseFilter, 64);
+        if (!string.IsNullOrEmpty(phraseStatus))
+            ImGui.TextDisabled(phraseStatus);
+
+        using var child = ImRaii.Child("##phrases", new Vector2(-1, -1), false);
+        if (!child) return;
+
+        var filter = phraseFilter.Trim();
+        var shown = 0;
+        foreach (var group in PhraseBook.Groups)
+        {
+            var rows = PhraseBook.Phrases.Where(p => p.Group == group && PhraseMatches(p, filter)).ToList();
+            if (rows.Count == 0) continue;
+            shown += rows.Count;
+            if (!ImGui.CollapsingHeader($"{group} ({rows.Count})###grp{group}", ImGuiTreeNodeFlags.DefaultOpen))
+                continue;
+
+            using var table = ImRaii.Table($"##tbl{group}", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchProp);
+            if (!table) continue;
+            ImGui.TableSetupColumn("Meaning", ImGuiTableColumnFlags.WidthStretch, 0.34f);
+            ImGui.TableSetupColumn("Casual", ImGuiTableColumnFlags.WidthStretch, 0.33f);
+            ImGui.TableSetupColumn("Polite", ImGuiTableColumnFlags.WidthStretch, 0.33f);
+            ImGui.TableHeadersRow();
+            foreach (var p in rows)
+            {
+                using var id = ImRaii.PushId(p.English);
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.TextWrapped(p.English);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Also matches: " + string.Join(", ", p.Spellings));
+                ImGui.TableNextColumn();
+                DrawPhraseCell(p, p.Casual, p.CasualRomaji, "casual");
+                ImGui.TableNextColumn();
+                DrawPhraseCell(p, p.Polite, p.PoliteRomaji, "polite");
+            }
+        }
+
+        if (shown == 0)
+            Kos.EmptyState("No phrase matches the filter.");
+    }
+
+    private static bool PhraseMatches(PhraseBook.Phrase p, string filter) =>
+        filter.Length == 0
+        || p.English.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || p.Spellings.Any(s => s.Contains(filter, StringComparison.OrdinalIgnoreCase))
+        || p.Casual.Contains(filter, StringComparison.Ordinal) || p.Polite.Contains(filter, StringComparison.Ordinal)
+        || p.CasualRomaji.Contains(filter, StringComparison.OrdinalIgnoreCase) || p.PoliteRomaji.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private void DrawPhraseCell(PhraseBook.Phrase p, string japanese, string romaji, string register)
+    {
+        if (ImGui.Selectable($"{japanese}##{register}"))
+        {
+            plugin.Translator.PublishOutgoing(p.English, PhraseBook.Japanese, new Translation(japanese, TranslationSource.Phrasebook, romaji));
+            plugin.QueueCopy(japanese);
+            phraseStatus = $"Copied {japanese}";
+        }
+        if (romaji.Length > 0)
+            DrawRomaji(romaji);
+    }
+
+    // ---------------------------------------------------------------- Saved tab
+
+    /// <summary>The last <see cref="SavedShown"/> lines the memory saved, newest first: original, translation, romaji.</summary>
+    private void DrawSavedTab()
+    {
+        var memory = plugin.Translator.Memory;
+        if (memory.Version != savedVersion)
+        {
+            saved = memory.Recent(SavedShown);
+            savedVersion = memory.Version;
+        }
+
+        ImGui.TextDisabled($"{memory.Count:N0} saved, the last {Math.Min(SavedShown, saved.Count)} shown, newest first. Only the message text is stored: no name, world or channel. Right-click a line to copy or forget it.");
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##savedFilter", "Filter these lines...", ref savedFilter, 64);
+
+        if (saved.Count == 0)
+        {
+            Kos.EmptyState(plugin.Configuration.UseMemory
+                ? "Nothing saved yet. Every reply from the model is kept here."
+                : "Remember translations is off in Settings.");
+            return;
+        }
+
+        var filter = savedFilter.Trim();
+        using var table = ImRaii.Table("##savedTbl", 4,
+            ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Resizable,
+            new Vector2(-1, -1));
+        if (!table) return;
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Saved", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Dec 20 23:59").X);
+        ImGui.TableSetupColumn("Original", ImGuiTableColumnFlags.WidthStretch, 0.4f);
+        ImGui.TableSetupColumn("Translation", ImGuiTableColumnFlags.WidthStretch, 0.4f);
+        ImGui.TableSetupColumn("Into", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Japanese · Official").X);
+        ImGui.TableHeadersRow();
+
+        TranslationMemory.Entry? forget = null;
+        var openMenu = false;
+        for (var i = 0; i < saved.Count; i++)
+        {
+            var e = saved[i];
+            if (filter.Length > 0 && !(e.Source.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                                       || e.Translation.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                                       || (e.Romaji ?? string.Empty).Contains(filter, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            using var id = ImRaii.PushId(i);
+            var romaji = e.Romaji ?? string.Empty;
+            var underTranslation = romaji.Length > 0 && Romaji.HasJapanese(e.Translation);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            var top = ImGui.GetCursorScreenPos().Y;
+            ImGui.TextDisabled(DateTimeOffset.FromUnixTimeSeconds(e.SavedOrLastUsed).ToLocalTime().ToString("MMM d HH:mm"));
+            var bottom = ImGui.GetItemRectMax().Y;
+            ImGui.TableNextColumn();
+            ImGui.TextWrapped(e.Source);
+            if (romaji.Length > 0 && !underTranslation)
+                DrawRomaji(romaji);
+            bottom = MathF.Max(bottom, ImGui.GetItemRectMax().Y);
+            ImGui.TableNextColumn();
+            ImGui.TextWrapped(e.Translation);
+            if (underTranslation)
+                DrawRomaji(romaji);
+            bottom = MathF.Max(bottom, ImGui.GetItemRectMax().Y);
+            ImGui.TableNextColumn();
+            var tone = e.Tone >= 0 && Enum.IsDefined(typeof(Tone), e.Tone) ? ((Tone)e.Tone).ToString() : "their tone";
+            ImGui.TextDisabled($"{e.Target} · {tone}");
+            if (e.Hits > 0)
+                ImGui.TextDisabled($"reused {e.Hits}×");
+            bottom = MathF.Max(bottom, ImGui.GetItemRectMax().Y);
+
+            // Rows are several lines tall, so the row's own rectangle decides hover; right-click opens the menu.
+            var mouse = ImGui.GetMousePos();
+            if (ImGui.IsWindowHovered() && mouse.Y >= top && mouse.Y <= bottom + ImGui.GetStyle().CellPadding.Y * 2)
+            {
+                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(ImGuiCol.HeaderHovered));
+                if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
+                {
+                    savedMenuEntry = e;
+                    openMenu = true;
+                }
+            }
+        }
+
+        if (openMenu)
+            ImGui.OpenPopup("##savedMenu");
+        using (var menu = ImRaii.Popup("##savedMenu"))
+        {
+            if ((bool)menu && savedMenuEntry is { } m)
+            {
+                if (ImGui.Selectable("Copy original")) ImGui.SetClipboardText(m.Source);
+                if (ImGui.Selectable("Copy translation")) ImGui.SetClipboardText(m.Translation);
+                if (!string.IsNullOrEmpty(m.Romaji) && ImGui.Selectable("Copy romaji")) ImGui.SetClipboardText(m.Romaji);
+                if (ImGui.Selectable("Forget this line")) forget = m;
+            }
+        }
+
+        // Saved off the draw thread: the file can hold 20,000 lines.
+        if (forget is not null && memory.Forget(forget.Source, forget.Target, forget.Tone))
+            _ = Task.Run(memory.Save);
     }
 
     // ---------------------------------------------------------------- Settings tab

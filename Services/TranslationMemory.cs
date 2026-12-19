@@ -30,6 +30,13 @@ public sealed class TranslationMemory
         public string? Romaji { get; set; }
         public long LastUsedUnix { get; set; }
         public int Hits { get; set; }
+
+        /// <summary>When the model's reply was saved. 0 in files from before this field; those count their last use instead.</summary>
+        public long SavedUnix { get; set; }
+
+        internal long SavedOrLastUsed => SavedUnix > 0 ? SavedUnix : LastUsedUnix;
+
+        internal Entry Copy() => (Entry)MemberwiseClone();
     }
 
     private readonly object gate = new();
@@ -42,6 +49,34 @@ public sealed class TranslationMemory
     public int Count
     {
         get { lock (gate) return entries.Count; }
+    }
+
+    /// <summary>Bumped on every change (save, use, clear, load), so the window rebuilds its list only when needed.</summary>
+    public int Version { get { lock (gate) return version; } }
+
+    private int version;
+
+    /// <summary>
+    /// The <paramref name="count"/> most recently saved entries, newest first, as copies that are safe to draw while
+    /// background translations keep writing. Only the message text is stored: no sender, world or channel.
+    /// </summary>
+    public IReadOnlyList<Entry> Recent(int count)
+    {
+        lock (gate)
+            return entries.Values.OrderByDescending(e => e.SavedOrLastUsed).Take(Math.Max(0, count)).Select(e => e.Copy()).ToList();
+    }
+
+    /// <summary>Removes one entry (the window's Forget). True when it was there.</summary>
+    public bool Forget(string source, string target, int tone)
+    {
+        Tone? t = tone >= 0 && Enum.IsDefined(typeof(Tone), tone) ? (Tone)tone : null;
+        lock (gate)
+        {
+            if (!entries.Remove(KeyOf(source, target, t))) return false;
+            dirty = true;
+            version++;
+            return true;
+        }
     }
 
     /// <summary>Requests saved by memory hits since the plugin loaded.</summary>
@@ -68,6 +103,7 @@ public sealed class TranslationMemory
             e.Hits++;
             HitsThisSession++;
             dirty = true;
+            version++;
             return (e.Translation, e.Romaji ?? string.Empty);
         }
     }
@@ -88,6 +124,7 @@ public sealed class TranslationMemory
                 Translation = translation.Trim(),
                 Tone = tone is { } t ? (int)t : -1,
                 LastUsedUnix = now.ToUnixTimeSeconds(),
+                SavedUnix = now.ToUnixTimeSeconds(),
                 Romaji = (romaji ?? string.Empty).Trim(),
             };
 
@@ -97,6 +134,7 @@ public sealed class TranslationMemory
                 entries.Remove(entries.MinBy(p => p.Value.LastUsedUnix).Key);
 
             dirty = true;
+            version++;
             return true;
         }
     }
@@ -107,6 +145,7 @@ public sealed class TranslationMemory
         {
             entries.Clear();
             dirty = true;
+            version++;
         }
     }
 
@@ -128,6 +167,7 @@ public sealed class TranslationMemory
                 }
 
                 dirty = false;
+                version++;
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)

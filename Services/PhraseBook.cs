@@ -62,29 +62,34 @@ public static class PhraseBook
         (new[] { "いいえ" }, "No."),
     };
 
+    /// <summary>The phrasebook's utility groups, in the order the selector shows them (most used first).</summary>
+    public static readonly string[] Groups = { "Starting a duty", "Ending a duty", "Quick replies", "Away and back", "Greetings and goodbyes" };
+
     // English -> Japanese by register: Casual, then Polite. Serious/Official/Formal always go to the model.
-    private static readonly (string[] Sources, string Casual, string Polite)[] EnglishToJapanese =
+    // Grouped by what the line is for, and within a group in the order players use them most (our judgement of
+    // FFXIV party chat, not a measured count). The selector shows this order as it is; lookups do not depend on it.
+    private static readonly (string Group, string Label, string[] Sources, string Casual, string Polite)[] EnglishToJapanese =
     {
-        (new[] { "hi", "hello", "nice to meet you", "hi all", "hello all", "hi everyone", "hello everyone" }, "よろしく！", "よろしくお願いします！"),
-        (new[] { "thanks", "thank you", "ty", "thx", "tyvm", "thank you so much" }, "ありがとう！", "ありがとうございます！"),
-        (new[] { "thanks for the party", "ty for the party", "thanks for the run", "ty for the run" }, "PTありでした！", "PTありがとうございました！"),
-        (new[] { "gg", "good game", "good work", "good job", "great job" }, "お疲れ！", "お疲れ様でした！"),
-        (new[] { "sorry", "my bad", "sry" }, "ごめん！", "すみません！"),
-        (new[] { "ok", "okay", "got it", "understood", "roger" }, "了解！", "了解です！"),
-        (new[] { "no problem", "np", "no worries", "it's fine", "its fine" }, "大丈夫！", "大丈夫です！"),
-        (new[] { "wait", "wait a moment", "one moment", "one sec", "just a moment" }, "ちょっと待って", "少々お待ちください"),
-        (new[] { "first time", "first time here", "it's my first time", "its my first time" }, "初見です", "初見です"),
-        (new[] { "brb" }, "ちょっと離席", "少し離席します"),
-        (new[] { "back", "i'm back", "im back" }, "ただいま！", "戻りました"),
-        (new[] { "welcome back", "wb" }, "おかえり！", "おかえりなさい！"),
-        (new[] { "good night", "gn", "night" }, "おやすみ！", "おやすみなさい！"),
-        (new[] { "good morning" }, "おはよう！", "おはようございます！"),
-        (new[] { "good evening" }, "こんばんは！", "こんばんは！"),
-        (new[] { "congrats", "congratulations", "grats", "gratz" }, "おめでとう！", "おめでとうございます！"),
-        (new[] { "nice" }, "ナイス！", "ナイスです！"),
-        (new[] { "that was fun" }, "楽しかった！", "楽しかったです！"),
-        (new[] { "don't worry", "dont worry", "don't worry about it" }, "ドンマイ！", "気にしないでください！"),
-        (new[] { "logging off", "i'm logging off", "heading off" }, "落ちるね", "落ちます"),
+        ("Starting a duty", "Hi, nice to meet you", new[] { "hi", "hello", "nice to meet you", "hi all", "hello all", "hi everyone", "hello everyone" }, "よろしく！", "よろしくお願いします！"),
+        ("Starting a duty", "First time here", new[] { "first time", "first time here", "it's my first time", "its my first time" }, "初見です", "初見です"),
+        ("Ending a duty", "Good work / gg", new[] { "gg", "good game", "good work", "good job", "great job" }, "お疲れ！", "お疲れ様でした！"),
+        ("Ending a duty", "Thanks for the party", new[] { "thanks for the party", "ty for the party", "thanks for the run", "ty for the run" }, "PTありでした！", "PTありがとうございました！"),
+        ("Ending a duty", "That was fun", new[] { "that was fun" }, "楽しかった！", "楽しかったです！"),
+        ("Quick replies", "Thanks", new[] { "thanks", "thank you", "ty", "thx", "tyvm", "thank you so much" }, "ありがとう！", "ありがとうございます！"),
+        ("Quick replies", "Got it / OK", new[] { "ok", "okay", "got it", "understood", "roger" }, "了解！", "了解です！"),
+        ("Quick replies", "Sorry", new[] { "sorry", "my bad", "sry" }, "ごめん！", "すみません！"),
+        ("Quick replies", "No problem", new[] { "no problem", "np", "no worries", "it's fine", "its fine" }, "大丈夫！", "大丈夫です！"),
+        ("Quick replies", "Don't worry about it", new[] { "don't worry", "dont worry", "don't worry about it" }, "ドンマイ！", "気にしないでください！"),
+        ("Quick replies", "Nice", new[] { "nice" }, "ナイス！", "ナイスです！"),
+        ("Quick replies", "Congratulations", new[] { "congrats", "congratulations", "grats", "gratz" }, "おめでとう！", "おめでとうございます！"),
+        ("Away and back", "Wait a moment", new[] { "wait", "wait a moment", "one moment", "one sec", "just a moment" }, "ちょっと待って", "少々お待ちください"),
+        ("Away and back", "Be right back", new[] { "brb" }, "ちょっと離席", "少し離席します"),
+        ("Away and back", "I'm back", new[] { "back", "i'm back", "im back" }, "ただいま！", "戻りました"),
+        ("Away and back", "Welcome back", new[] { "welcome back", "wb" }, "おかえり！", "おかえりなさい！"),
+        ("Greetings and goodbyes", "Good evening", new[] { "good evening" }, "こんばんは！", "こんばんは！"),
+        ("Greetings and goodbyes", "Good morning", new[] { "good morning" }, "おはよう！", "おはようございます！"),
+        ("Greetings and goodbyes", "Logging off", new[] { "logging off", "i'm logging off", "heading off" }, "落ちるね", "落ちます"),
+        ("Greetings and goodbyes", "Good night", new[] { "good night", "gn", "night" }, "おやすみ！", "おやすみなさい！"),
     };
 
     /// <summary>
@@ -162,6 +167,15 @@ public static class PhraseBook
     public static IEnumerable<string> JapaneseLines =>
         JapaneseToEnglish.SelectMany(e => e.Sources)
             .Concat(EnglishToJapanese.SelectMany(e => new[] { e.Casual, e.Polite }));
+
+    /// <summary>One line of the phrasebook selector: what you mean, and the Japanese for it in two registers.</summary>
+    public sealed record Phrase(string Group, string English, string[] Spellings, string Casual, string CasualRomaji, string Polite, string PoliteRomaji);
+
+    /// <summary>Every English -> Japanese phrase, grouped by <see cref="Groups"/> and most used first within each group.</summary>
+    public static IReadOnlyList<Phrase> Phrases { get; } = EnglishToJapanese
+        .OrderBy(e => Array.IndexOf(Groups, e.Group)) // stable: keeps the table's order inside a group
+        .Select(e => new Phrase(e.Group, e.Label, e.Sources, e.Casual, RomajiOf(e.Casual) ?? string.Empty, e.Polite, RomajiOf(e.Polite) ?? string.Empty))
+        .ToArray();
 
     private static IEnumerable<(string, string, bool)> Terms(params (string Japanese, string English)[] both) =>
         both.Select(t => (t.Japanese, t.English, true));
