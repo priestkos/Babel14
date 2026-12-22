@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -12,6 +13,9 @@ namespace Babel14.Services;
 /// <summary>Minimal OpenAI-compatible chat-completions client.</summary>
 public sealed class LlmClient : IDisposable
 {
+    /// <summary>The most bytes read from one reply. A translated chat line with its JSON is a few KB.</summary>
+    public const int MaxResponseBytes = 1024 * 1024;
+
     private readonly HttpClient http;
     private readonly JsonSerializerOptions jsonOpts = new()
     {
@@ -33,11 +37,11 @@ public sealed class LlmClient : IDisposable
         set { lock (gate) requestInterval = value < TimeSpan.Zero ? TimeSpan.Zero : value; }
     }
 
-    // The handler parameter lets offline tests stub the HTTP layer.
-    public LlmClient(HttpMessageHandler? handler = null)
+    // The parameters let offline tests stub the HTTP layer and shorten the wait.
+    public LlmClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
     {
         http = handler == null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) : new HttpClient(handler);
-        http.Timeout = TimeSpan.FromSeconds(20);
+        http.Timeout = timeout ?? TimeSpan.FromSeconds(20);
     }
 
     public void Configure(string baseUrl, string apiKey)
@@ -142,11 +146,16 @@ public sealed class LlmClient : IDisposable
 
         try
         {
-            using var resp = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            // http.Timeout stops counting once the headers are in; this one covers reading the body too.
+            using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limited.CancelAfter(http.Timeout);
+            using var resp = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limited.Token).ConfigureAwait(false);
+            var (body, whole) = await ReadBodyAsync(resp.Content, limited.Token).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
                 throw new HttpRequestException($"LLM API {(int)resp.StatusCode}: {Truncate(body, 300)}");
+            if (!whole)
+                throw new HttpRequestException($"LLM API: the reply is too large (over {MaxResponseBytes / 1024} KB).");
 
             return ParseReply(body);
         }
@@ -155,6 +164,23 @@ public sealed class LlmClient : IDisposable
             // HttpClient.Timeout surfaces as a cancellation the caller never requested.
             throw new TimeoutException($"LLM request timed out after {http.Timeout.TotalSeconds:0} s.", ex);
         }
+    }
+
+    /// <summary>The body as text, up to <see cref="MaxResponseBytes"/>, and whether that was all of it.</summary>
+    private static async Task<(string Body, bool Whole)> ReadBodyAsync(HttpContent content, CancellationToken token)
+    {
+        using var stream = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var kept = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int read;
+        while (kept.Length <= MaxResponseBytes && (read = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+            kept.Write(buffer, 0, read);
+
+        var whole = kept.Length <= MaxResponseBytes;
+        // ByteArrayContent decodes the way the response itself would: declared charset, byte order mark, then UTF-8.
+        using var bytes = new ByteArrayContent(kept.GetBuffer(), 0, (int)Math.Min(kept.Length, MaxResponseBytes));
+        bytes.Headers.ContentType = content.Headers.ContentType;
+        return (await bytes.ReadAsStringAsync(token).ConfigureAwait(false), whole);
     }
 
     private static string ParseReply(string body)
