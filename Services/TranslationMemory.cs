@@ -40,6 +40,10 @@ public sealed class TranslationMemory
     }
 
     private readonly object gate = new();
+
+    // Held for a whole save, from the snapshot to the finished file, so saves run one after the other and the last one
+    // has the newest entries. Always taken before gate, and never by Clear, Forget or a lookup: those do not wait for the disk.
+    private readonly object saveGate = new();
     private readonly Dictionary<string, Entry> entries = new();
     private readonly string? path;
     private bool dirty;
@@ -139,6 +143,7 @@ public sealed class TranslationMemory
         }
     }
 
+    /// <summary>Empties the memory at once. Call <see cref="Save"/> (off the draw thread) to empty the file too.</summary>
     public void Clear()
     {
         lock (gate)
@@ -180,24 +185,29 @@ public sealed class TranslationMemory
     public void Save()
     {
         if (path is null) return;
-        List<Entry> snapshot;
-        lock (gate)
+        lock (saveGate)
         {
-            if (!dirty) return;
-            snapshot = entries.Values.OrderByDescending(e => e.LastUsedUnix).ToList();
-            dirty = false;
-        }
+            List<Entry> snapshot;
+            lock (gate)
+            {
+                if (!dirty) return;
+                snapshot = entries.Values.OrderByDescending(e => e.LastUsedUnix).ToList();
+                dirty = false;
+            }
 
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot));
-            File.Move(tmp, path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            lock (gate) dirty = true; // try again next time
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot));
+                File.Move(tmp, path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                lock (gate) dirty = true; // try again next time
+                try { File.Delete(tmp); } // it holds chat text that a Clear may be about to remove
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 }

@@ -713,7 +713,7 @@ public sealed class BabelWindow : Window, IDisposable
         if (MaterialKos.Button("Clear memory##mem", MaterialButton.Outlined, FontAwesomeIcon.Eraser))
         {
             memory.Clear();
-            memory.Save();
+            _ = Task.Run(memory.Save); // off the draw thread: it may have to wait for a save already running
         }
 
         // 06 Discord
