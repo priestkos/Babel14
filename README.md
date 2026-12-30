@@ -34,28 +34,6 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 - **It does not post to Discord by itself.** Nothing goes to Discord unless you tick one of the two Discord boxes, and then only through the Discord Bridge plugin you already run; Babel14 makes no Discord connection of its own.
 - **It does not detect languages itself.** The model decides; the only local filter is the Latin-script skip (see Limits).
 
-## Screenshots
-
-Mock-ups built from the plugin's window code, not captures from the live game.
-
-| | |
-| --- | --- |
-| ![Chat tab: the feed above the compose box](docs/screenshots/01-translate-tab.png) | **Chat tab** — the feed (gold bar = incoming, crimson = your own lines, each with the original in grey under it and `phrasebook` / `remembered` when no request was needed), then the target language and tone, the compose box and **Translate & copy**. |
-| ![Incoming: chat keeps only the originals, the translations are in the window](docs/screenshots/03-incoming-chat.png) | **Incoming** — game chat shows only what players typed; every translation is in the Babel14 window, with the channel, speaker and time. |
-| ![/babel send: translated into the feed and copied](docs/screenshots/04-babel-send-command.png) | **`/babel send`** — `thanks for the party` becomes `PTありでした！` from the phrasebook (no request), lands in the feed and on the clipboard; nothing is printed to chat. |
-| ![Settings: backend, rate limit, languages](docs/screenshots/02-settings-tab.png) | **Settings** — LLM backend (Base URL, Model, API key, **Test connection**), **Rate limit** (one request every 4 s by default, 1–30 s) and Languages. |
-| ![Settings scrolled: incoming chat, channel chips, phrasebook, Discord, window](docs/screenshots/07-settings-incoming-discord.png) | **Settings, scrolled** — **Translate incoming chat** with one chip per watched channel, phrasebook and memory, Discord, **Frosted window**; the `Chat (2)` tab counts incoming lines you have not seen. |
-| ![Model picker — presets with prices](docs/screenshots/05-model-picker.png) | **Model picker** — the preset list, each labelled with its USD price per 1M tokens (prompt / completion), `qwen/qwen3.7-flash` marked recommended, **Custom** last. |
-| ![Custom model slug field](docs/screenshots/06-custom-model-slug.png) | **Custom model** — picking Custom shows the `Model slug` field and its hint. |
-
-### Mock-up video
-
-The same mock-up window sequenced into a ~**15 s** H.264 clip (1280×720): incoming lines arriving in the feed while chat keeps the originals, writing and **Translate & copy**, `/babel send`, then Settings scrolling from the rate limit to the channel chips. On-screen captions and the gold **Mock-up** banner stay on throughout — **not a real in-game capture**.
-
-![Mock-up walkthrough preview](docs/videos/mockup-walkthrough.gif)
-
-[Download mock-up walkthrough (MP4)](docs/videos/mockup-walkthrough.mp4)
-
 ## How it works
 
 Messages from `IChatGui.ChatMessage` whose `LogKind` is in `WatchedChannels` (raw `XivChatType` values; default Say, Yell, Shout, incoming Tell, Party and cross-world Party, Alliance, Novice Network, Linkshells 1–8 and Cross-world Linkshells 1–8; a v1 config is reset to this list once on load, because its ids were mislabelled) are translated one at a time behind a semaphore; up to 8 queue and the rest are dropped. Every model request, incoming, outgoing or the connection test, first takes the next free slot from a pacer in the LLM client, at least **Seconds between requests** (default 4 s) after the previous one, so a burst goes out one interval apart; a quiet spell never banks slots for a later burst. 4 s is at most 15 requests a minute, under OpenRouter's 20-a-minute cap on `:free` models (openrouter.ai/docs, *Limits*) with room left for your own lines.
