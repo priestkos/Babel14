@@ -257,6 +257,5 @@ public class RateLimitAndFeedTests
         var e = feed.Snapshot()[0];
         Assert.Equal("Hello!", e.Translated);
         Assert.Equal("Alice", e.Sender);
-        Assert.DoesNotContain("Babel", e.Translated);
     }
 }

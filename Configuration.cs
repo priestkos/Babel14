@@ -30,7 +30,7 @@ public class Configuration : IPluginConfiguration
 
     // --- LLM backend ---
     /// <summary>Base URL of an OpenAI-compatible chat completions endpoint.</summary>
-    public string ApiBaseUrl { get; set; } = "https://openrouter.ai/api/v1";
+    public string ApiBaseUrl { get; set; } = Router;
 
     /// <summary>Model name, e.g. openrouter/free, openai/gpt-4o-mini, deepseek-chat, llama3...</summary>
     public string Model { get; set; } = Models.OpenRouter.All[0].Id;
@@ -51,13 +51,15 @@ public class Configuration : IPluginConfiguration
         var root = url.Trim().TrimEnd('/');
         LlmClient.ValidateBaseUrl(root);
         if (string.IsNullOrWhiteSpace(model)) throw new ArgumentException("Enter a model ID.");
-        var changed = !string.Equals(ApiBaseUrl?.TrimEnd('/'), root, StringComparison.Ordinal);
-        if (changed || model.Trim() != Model || clearKey || replacementKey.Length > 0)
+        var modelId = model.Trim();
+        var replaceKey = !string.Equals(ApiBaseUrl?.TrimEnd('/'), root, StringComparison.Ordinal)
+                         || clearKey || replacementKey.Length > 0;
+        if (replaceKey || modelId != Model)
             TranslateIncoming = false;
-        if (changed || clearKey || replacementKey.Length > 0)
+        if (replaceKey)
             ApiKey = clearKey ? string.Empty : replacementKey.Trim();
         ApiBaseUrl = root;
-        Model = model.Trim();
+        Model = modelId;
     }
 
     /// <summary>API key. Stored locally in plugin config.</summary>
@@ -128,7 +130,8 @@ public class Configuration : IPluginConfiguration
     public string? Target(string? selection = null)
     {
         var eligible = Targets();
-        return Array.IndexOf(eligible, selection) >= 0 ? selection : Array.Find(eligible, _ => true);
+        if (eligible.Length == 0) return null;
+        return Array.IndexOf(eligible, selection) >= 0 ? selection : eligible[0];
     }
 
     public void Migrate()

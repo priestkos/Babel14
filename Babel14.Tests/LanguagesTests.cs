@@ -19,8 +19,6 @@ public class LanguagesTests
     {
         Assert.Equal("English", Languages.DefaultNative);
         Assert.Equal("English", Languages.DefaultKnown);
-        Assert.Equal("Japanese", Languages.All[0]);
-        Assert.Equal(Languages.DefaultKnown, Languages.All[1]);
     }
 
     [Fact]

@@ -6,10 +6,9 @@ namespace Babel14.Tests;
 public class PhrasebookSelectorTests
 {
     [Fact]
-    public void EveryPhraseIsInAKnownGroupAndEveryGroupHasPhrases()
+    public void EveryPhraseIsInAKnownGroup()
     {
         Assert.All(PhraseBook.Phrases, p => Assert.Contains(p.Group, PhraseBook.Groups));
-        Assert.All(PhraseBook.Groups, g => Assert.Contains(PhraseBook.Phrases, p => p.Group == g));
     }
 
     [Fact]

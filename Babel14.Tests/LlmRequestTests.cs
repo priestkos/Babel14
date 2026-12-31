@@ -90,8 +90,10 @@ public class LlmRequestTests
         using var llm = new LlmClient(h);
         llm.Configure(baseUrl, "fixture-credential");
         await llm.TranslateAsync("m", "s", "hello");
-        Assert.Equal(expected, h.Body.Contains("\"reasoning\":{\"enabled\":false}"));
-        Assert.Equal(expected, h.Body.Contains("reasoning"));
+        if (expected)
+            Assert.Contains("\"reasoning\":{\"enabled\":false}", h.Body);
+        else
+            Assert.DoesNotContain("reasoning", h.Body);
     }
 
     [Fact]

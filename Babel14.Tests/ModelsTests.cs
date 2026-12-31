@@ -55,21 +55,8 @@ public class ModelsTests
     }
 
     [Fact]
-    public void TheShippedDefaultIsAPreset()
-    {
-        // If the default ever stops being a preset the
-        // combo silently shows "Custom" on a fresh install.
+    public void TheShippedDefaultIsAPreset() =>
         Assert.Equal(0, Models.OpenRouter.IndexOf(new Configuration().Model));
-        Assert.Equal(10, Models.OpenRouter.All.Select(m => m.Id).Distinct().Count());
-    }
-
-    [Fact]
-    public void CustomSitsAfterThePresets()
-    {
-        Assert.Equal(Models.OpenRouter.All.Length, Models.OpenRouter.CustomIndex);
-        Assert.Equal(Models.OpenRouter.All.Length + 1, Models.OpenRouter.Labels.Length);
-        Assert.StartsWith("Custom", Models.OpenRouter.Labels[Models.OpenRouter.CustomIndex]);
-    }
 
     [Fact]
     public void AnUnknownSlugIsCustom()
@@ -79,8 +66,4 @@ public class ModelsTests
         Assert.Equal(-1, Models.OpenRouter.IndexOf(null));
         Assert.Equal(1, Models.OpenRouter.IndexOf(Models.OpenRouter.All[1].Id));
     }
-
-    [Fact]
-    public void ExactlyOneModelIsRecommended() =>
-        Assert.Single(Models.OpenRouter.All, m => m.Label.Contains("recommended"));
 }

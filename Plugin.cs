@@ -3,7 +3,6 @@ using System.IO;
 using Babel14.Services;
 using Babel14.Windows;
 using Dalamud.Game.Command;
-using Dalamud.Game.Text;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;

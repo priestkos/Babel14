@@ -87,7 +87,10 @@ public sealed class TranslationMemory
     public int HitsThisSession { get; private set; }
 
     private static string KeyOf(string source, string target, Tone? tone) =>
-        $"{target.Trim().ToLowerInvariant()}|{(tone is { } t ? (int)t : -1)}|{PhraseBook.Key(source)}";
+        KeyFromNormalized(PhraseBook.Key(source), target, tone);
+
+    private static string KeyFromNormalized(string normalized, string target, Tone? tone) =>
+        $"{target.Trim().ToLowerInvariant()}|{(tone is { } t ? (int)t : -1)}|{normalized}";
 
     public string? Lookup(string source, string target, Tone? tone, DateTimeOffset now) =>
         Recall(source, target, tone, now, needRomaji: false)?.Translation;
@@ -116,19 +119,23 @@ public sealed class TranslationMemory
     public bool Remember(string source, string target, Tone? tone, string translation, DateTimeOffset now, string romaji = "")
     {
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(translation)) return false;
-        if (source.Trim().Length > MaxSourceLength || PhraseBook.Key(source).Length == 0) return false;
+        var trimmed = source.Trim();
+        if (trimmed.Length > MaxSourceLength) return false;
+        var normalized = PhraseBook.Key(source);
+        if (normalized.Length == 0) return false;
 
-        var key = KeyOf(source, target, tone);
+        var key = KeyFromNormalized(normalized, target, tone);
+        var timestamp = now.ToUnixTimeSeconds();
         lock (gate)
         {
             entries[key] = new Entry
             {
-                Source = source.Trim(),
+                Source = trimmed,
                 Target = target.Trim(),
                 Translation = translation.Trim(),
                 Tone = tone is { } t ? (int)t : -1,
-                LastUsedUnix = now.ToUnixTimeSeconds(),
-                SavedUnix = now.ToUnixTimeSeconds(),
+                LastUsedUnix = timestamp,
+                SavedUnix = timestamp,
                 Romaji = (romaji ?? string.Empty).Trim(),
             };
 

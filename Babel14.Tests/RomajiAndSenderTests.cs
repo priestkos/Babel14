@@ -48,8 +48,6 @@ public class RomajiTests
     {
         // Translate & copy copies Translation.Text: it must be the Japanese alone.
         var (text, _) = Romaji.Split("PTありがとうございました！\nRomaji: PT arigatou gozaimashita!");
-        Assert.DoesNotContain("Romaji", text);
-        Assert.DoesNotContain("arigatou", text);
         Assert.Equal("PTありがとうございました！", text);
     }
 

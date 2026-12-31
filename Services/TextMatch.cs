@@ -19,14 +19,7 @@ public static class TextMatch
         if (string.IsNullOrWhiteSpace(localPlayerName))
             return false;
 
-        var sb = new StringBuilder(sender.Length);
-        foreach (var c in sender)
-        {
-            if (c is < '\uE000' or > '\uF8FF')
-                sb.Append(c);
-        }
-
-        return string.Equals(sb.ToString().Trim(), localPlayerName.Trim(), System.StringComparison.OrdinalIgnoreCase);
+        return string.Equals(StripGameGlyphs(sender), localPlayerName.Trim(), System.StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

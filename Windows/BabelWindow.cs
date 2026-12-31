@@ -17,8 +17,7 @@ using KosLib;
 namespace Babel14.Windows;
 
 /// <summary>
-/// The one place translations appear (README: Where translations appear): a Chat tab with the feed and the compose
-/// box, and a Settings tab. MaterialKos in KosMos colours, as the rest of the family.
+/// Main window for chat, phrasebook, saved translations and settings.
 /// </summary>
 public sealed class BabelWindow : Window, IDisposable
 {
@@ -78,26 +77,23 @@ public sealed class BabelWindow : Window, IDisposable
         };
     }
 
-    public void Dispose()
+    public void Dispose() => ClearTheme();
+
+    private void ClearTheme()
     {
         windowTheme?.Dispose();
         windowTheme = null;
     }
 
-    /// <summary>MaterialKos in KosMos colours, pushed before ImGui begins the window (as StripDeathroll14, MapParty14).</summary>
     public override void PreDraw()
     {
-        windowTheme?.Dispose();
+        ClearTheme();
         var frosted = plugin.Configuration.FrostedWindow;
         AllowBackgroundBlur = !frosted;
         windowTheme = KosTheme.PushWindow(KosAccent.KosMos, material: true, frosted: frosted);
     }
 
-    public override void PostDraw()
-    {
-        windowTheme?.Dispose();
-        windowTheme = null;
-    }
+    public override void PostDraw() => ClearTheme();
 
 
 
@@ -294,10 +290,9 @@ public sealed class BabelWindow : Window, IDisposable
             return;
         }
         var targetIndex = Math.Max(0, Array.IndexOf(targets, targetLanguage));
-        targetLanguage = targets[targetIndex];
         ImGui.SetNextItemWidth(half);
-        if (ImGui.Combo("##target", ref targetIndex, targets))
-            targetLanguage = targets[targetIndex];
+        ImGui.Combo("##target", ref targetIndex, targets);
+        targetLanguage = targets[targetIndex];
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Translate into");
         ImGui.SameLine();
@@ -311,10 +306,8 @@ public sealed class BabelWindow : Window, IDisposable
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Tone. Casual is party chat; Polite and Serious are conversation; Official suits FC notices and event posts; Formal is respectful keigo. Incoming chat always keeps the speaker's own tone.");
 
-        var message = outgoingText;
         var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CtrlEnterForNewLine;
-        var submitted = ImGui.InputTextMultiline("##outgoing", ref message, 2000, new Vector2(-1, inputH), flags);
-        outgoingText = message;
+        var submitted = ImGui.InputTextMultiline("##outgoing", ref outgoingText, 2000, new Vector2(-1, inputH), flags);
         if (string.IsNullOrEmpty(outgoingText) && !ImGui.IsItemActive())
         {
             var min = ImGui.GetItemRectMin() + ImGui.GetStyle().FramePadding;
@@ -462,13 +455,14 @@ public sealed class BabelWindow : Window, IDisposable
     private void DrawSavedTab()
     {
         var memory = plugin.Translator.Memory;
-        if (memory.Version != savedVersion)
+        var version = memory.Version;
+        if (version != savedVersion)
         {
             saved = memory.Recent(SavedShown);
-            savedVersion = memory.Version;
+            savedVersion = version;
         }
 
-        ImGui.TextDisabled($"{memory.Count:N0} saved, the last {Math.Min(SavedShown, saved.Count)} shown, newest first. Only the message text is stored: no name, world or channel. Right-click a line to copy or forget it.");
+        ImGui.TextDisabled($"{memory.Count:N0} saved, the last {saved.Count} shown, newest first. Only the message text is stored: no name, world or channel. Right-click a line to copy or forget it.");
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##savedFilter", "Filter these lines...", ref savedFilter, 64);
 
@@ -696,12 +690,11 @@ public sealed class BabelWindow : Window, IDisposable
                 break;
             }
         }
-        if (Languages.All.Any(l => !config.KnownLanguages.Contains(l)) &&
-            MaterialKos.Button("Add language##add", MaterialButton.Tonal, FontAwesomeIcon.Plus))
+        var nextLanguage = Languages.All.FirstOrDefault(l => !config.KnownLanguages.Contains(l));
+        if (nextLanguage != null && MaterialKos.Button("Add language##add", MaterialButton.Tonal, FontAwesomeIcon.Plus))
         {
             plugin.Translator.Requests.CancelOutgoing();
-            config.KnownLanguages.Add(
-                Languages.All.FirstOrDefault(l => !config.KnownLanguages.Contains(l)) ?? Languages.All[0]);
+            config.KnownLanguages.Add(nextLanguage);
             dirty = true;
         }
 
