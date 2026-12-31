@@ -22,6 +22,9 @@ public class LlmClientTests
     [InlineData("http://example.com/v1")]
     [InlineData("http://192.168.1.1/v1")]
     [InlineData("ftp://localhost/v1")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("https://example.com/v1/chat/completions")]
     public void RemotePlaintextAndNonHttpEndpointsAreRejected(string url)
     {
         using var llm = Client("{}");
@@ -37,6 +40,37 @@ public class LlmClientTests
     {
         using var llm = Client("{}");
         llm.Configure(url, "key");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task ProviderErrorsNeverRepeatCredentials(HttpStatusCode status)
+    {
+        using var llm = new LlmClient(new StubHandler(_ => Task.FromResult(new HttpResponseMessage(status)
+        {
+            Content = new StringContent("""{"error":{"message":"Bearer sample-secret"}}"""),
+        })));
+        llm.Configure(Configuration.Router, "sample-secret");
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => llm.TranslateAsync("m", "s", "hi"));
+        Assert.DoesNotContain("sample-secret", ex.ToString());
+    }
+
+    [Fact]
+    public void ProviderHandlerCannotCarryCookiesOrRedirect()
+    {
+        using var handler = LlmClient.CreateHandler();
+        Assert.False(handler.UseCookies);
+        Assert.False(handler.AllowAutoRedirect);
+    }
+
+    [Fact]
+    public async Task SuccessfulContentCannotEchoTheCredential()
+    {
+        using var llm = Client("""{"choices":[{"message":{"content":"Hi sample\u002dsecret!"}}]}""");
+        llm.Configure(Configuration.Router, "sample-secret");
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => llm.TranslateAsync("m", "s", "hi"));
+        Assert.DoesNotContain("sample-secret", ex.ToString());
     }
 
     [Fact]

@@ -8,12 +8,13 @@ namespace Babel14.Services;
 /// </summary>
 public static class Languages
 {
-    public const string DefaultNative = "Japanese";
+    public const string DefaultNative = "English";
+    public const string DefaultOutgoing = "Japanese";
     public const string DefaultKnown = "English";
 
     public static readonly string[] All =
     {
-        DefaultNative, DefaultKnown, "French", "German", "Spanish", "Malay", "Indonesian", "Korean",
+        DefaultOutgoing, DefaultKnown, "French", "German", "Spanish", "Malay", "Indonesian", "Korean",
     };
 
     /// <summary>Index for a combo box; anything not offered falls back to the first entry.</summary>

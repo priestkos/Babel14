@@ -26,7 +26,7 @@ public sealed class ChatTranslator : IDisposable
     private readonly TranslationMemory memory;
     private readonly DiscordRelay relay;
     private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly CancellationTokenSource lifetime = new();
+    internal TranslationRequests Requests { get; } = new();
     private readonly ErrorThrottle errorThrottle = new(TimeSpan.FromSeconds(30));
     private readonly object saveGate = new();
     private DateTime lastSaveUtc = DateTime.UtcNow;
@@ -129,7 +129,7 @@ public sealed class ChatTranslator : IDisposable
 
         // Copy locals so they can cross into the background task; the message object
         // is only valid during this callback.
-        var token = lifetime.Token;
+        var token = Requests.Incoming;
         Interlocked.Increment(ref pendingIncoming);
         _ = Task.Run(() => TranslateIncomingAsync(type, senderName, text, token));
     }
@@ -178,7 +178,11 @@ public sealed class ChatTranslator : IDisposable
             if (string.IsNullOrEmpty(result.Text) || TextMatch.Same(result.Text, text))
                 return;
 
-            await Plugin.Framework.RunOnFrameworkThread(() => DeliverIncoming(type, senderName, text, result)).ConfigureAwait(false);
+            await Plugin.Framework.RunOnFrameworkThread(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested && config.TranslateIncoming)
+                    DeliverIncoming(type, senderName, text, result);
+            }).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -218,6 +222,7 @@ public sealed class ChatTranslator : IDisposable
         var romajiOf = Romaji.For(text, targetLanguage);
         var reply = await llm.TranslateAsync(config.Model, LlmClient.SystemPrompt(targetLanguage, tone, glossary, romajiOf), text, token)
             .ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         // The romaji line is split off here, so the translation (what is copied) is the Japanese alone.
         var (translated, romaji) = romajiOf == RomajiOf.None ? (reply, string.Empty) : Romaji.Split(reply);
 
@@ -244,7 +249,7 @@ public sealed class ChatTranslator : IDisposable
         Tone tone,
         CancellationToken cancellationToken = default)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellationToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(Requests.Outgoing, cancellationToken);
         var token = linked.Token;
 
         await gate.WaitAsync(token).ConfigureAwait(false);
@@ -270,8 +275,7 @@ public sealed class ChatTranslator : IDisposable
     public void Dispose()
     {
         chat.ChatMessage -= OnChatMessage;
-        lifetime.Cancel();
-        lifetime.Dispose();
+        Requests.Dispose();
         gate.Dispose();
         lock (saveGate)
             memory.Save();

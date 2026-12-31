@@ -50,6 +50,19 @@ public sealed class BabelWindow : Window, IDisposable
     private string testResult = string.Empty;
     private bool testing;
     private bool customModel;
+    private int provider = -1;
+    private string? modelBuffer;
+    private bool clearKey;
+
+    private void ResetDraft()
+    {
+        provider = -1;
+        baseUrlBuffer = modelBuffer = null;
+        apiKeyBuffer = baseUrlError = testResult = string.Empty;
+        clearKey = customModel = false;
+    }
+
+    public override void OnClose() => ResetDraft();
     private string? baseUrlBuffer;
     private string baseUrlError = string.Empty;
 
@@ -94,9 +107,7 @@ public sealed class BabelWindow : Window, IDisposable
         windowTheme = null;
     }
 
-    private string FirstKnownLanguage() =>
-        plugin.Configuration.KnownLanguages.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))
-        ?? Languages.DefaultKnown;
+
 
     public override void Draw()
     {
@@ -286,11 +297,17 @@ public sealed class BabelWindow : Window, IDisposable
         var avail = ImGui.GetContentRegionAvail().X;
         var half = (avail - ImGui.GetStyle().ItemSpacing.X) / 2;
 
-        var target = string.IsNullOrWhiteSpace(targetLanguage) ? FirstKnownLanguage() : targetLanguage;
-        var targetIndex = Languages.IndexOf(target);
+        var targets = config.Targets();
+        if (targets.Length == 0)
+        {
+            ImGui.TextWrapped("All languages are known. Remove a target from Known languages in Settings to translate.");
+            return;
+        }
+        var targetIndex = Math.Max(0, Array.IndexOf(targets, targetLanguage));
+        targetLanguage = targets[targetIndex];
         ImGui.SetNextItemWidth(half);
-        if (ImGui.Combo("##target", ref targetIndex, Languages.All))
-            targetLanguage = Languages.All[targetIndex];
+        if (ImGui.Combo("##target", ref targetIndex, targets))
+            targetLanguage = targets[targetIndex];
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Translate into");
         ImGui.SameLine();
@@ -333,13 +350,15 @@ public sealed class BabelWindow : Window, IDisposable
         sending = true;
         sendStatus = plugin.Llm.Pacer.WaitNow > TimeSpan.Zero ? "Waiting for the rate limit..." : "Translating...";
         var sent = outgoingText;
+        var delivery = plugin.Translator.Requests.Outgoing;
         try
         {
-            var target = string.IsNullOrWhiteSpace(targetLanguage) ? FirstKnownLanguage() : targetLanguage.Trim();
+            var target = plugin.Configuration.Target(targetLanguage) ?? throw new InvalidOperationException("No target language available.");
             var result = await plugin.Translator.TranslateOutgoingAsync(sent.Trim(), target, plugin.Configuration.OutgoingTone)
                 .ConfigureAwait(false);
             await Plugin.Framework.Run(() =>
             {
+                delivery.ThrowIfCancellationRequested();
                 plugin.Translator.PublishOutgoing(sent.Trim(), target, result);
                 plugin.QueueCopy(result.Text);
                 // Keep anything typed while the translation was running.
@@ -349,9 +368,9 @@ public sealed class BabelWindow : Window, IDisposable
 
             sendStatus = result.From switch
             {
-                TranslationSource.Phrasebook => "Copied (phrasebook, no request).",
-                TranslationSource.Memory => "Copied (remembered, no request).",
-                _ => "Copied to clipboard.",
+                TranslationSource.Phrasebook => "Copy queued (phrasebook, no request).",
+                TranslationSource.Memory => "Copy queued (remembered, no request).",
+                _ => "Clipboard copy queued.",
             };
         }
         catch (OperationCanceledException)
@@ -360,9 +379,15 @@ public sealed class BabelWindow : Window, IDisposable
         }
         catch (Exception ex)
         {
-            log.Error(ex, "Babel: outgoing translation failed");
-            sendStatus = "Failed, see the feed.";
-            plugin.Translator.ReportError($"Translation failed: {ex.Message}");
+            sendStatus = "Cancelled.";
+            if (delivery.IsCancellationRequested) return;
+            await Plugin.Framework.Run(() =>
+            {
+                if (delivery.IsCancellationRequested) return;
+                log.Error(ex, "Babel: outgoing translation failed");
+                sendStatus = "Failed, see the feed.";
+                plugin.Translator.ReportError($"Translation failed: {ex.Message}");
+            }).ConfigureAwait(false);
         }
         finally
         {
@@ -435,7 +460,7 @@ public sealed class BabelWindow : Window, IDisposable
         {
             plugin.Translator.PublishOutgoing(p.English, PhraseBook.Japanese, new Translation(japanese, TranslationSource.Phrasebook, romaji));
             plugin.QueueCopy(japanese);
-            phraseStatus = $"Copied {japanese}";
+            phraseStatus = $"Copy queued: {japanese}";
         }
         if (romaji.Length > 0)
             DrawRomaji(romaji);
@@ -560,77 +585,86 @@ public sealed class BabelWindow : Window, IDisposable
         var dirty = false;
         const float field = 320;
 
-        // 01 Backend
-        Kos.Section("LLM backend", "01");
-        var baseUrl = baseUrlBuffer ?? config.ApiBaseUrl;
-        ImGui.SetNextItemWidth(field);
-        if (ImGui.InputText("Base URL", ref baseUrl, 256))
-        {
-            baseUrlBuffer = baseUrl;
-            try
-            {
-                LlmClient.ValidateBaseUrl(baseUrl.TrimEnd('/'));
-                config.ApiBaseUrl = baseUrl.TrimEnd('/');
-                baseUrlError = string.Empty;
-                dirty = true;
-            }
-            catch (ArgumentException ex) { baseUrlError = ex.Message; }
-        }
-        try { LlmClient.ValidateBaseUrl(config.ApiBaseUrl); }
-        catch (ArgumentException ex) { baseUrlError = ex.Message; }
-        if (!string.IsNullOrEmpty(baseUrlError))
-            Kos.Callout(baseUrlError, ImGuiColors.DalamudRed);
-
-        var pick = customModel || Models.IndexOf(config.Model) < 0
-            ? Models.CustomIndex
-            : Models.IndexOf(config.Model);
-        ImGui.SetNextItemWidth(field);
-        if (ImGui.Combo("Model", ref pick, Models.Labels))
-        {
-            customModel = pick == Models.CustomIndex;
-            if (!customModel)
-            {
-                config.Model = Models.All[pick].Id;
-                dirty = true;
-            }
-        }
-        if (customModel || Models.IndexOf(config.Model) < 0)
-        {
-            var slug = config.Model;
-            ImGui.SetNextItemWidth(field);
-            if (ImGui.InputText("Model slug", ref slug, 128))
-            {
-                config.Model = slug.Trim();
-                dirty = true;
-            }
-            Hint("Any OpenRouter model id, e.g. vendor/model or vendor/model:free.");
-        }
-
-        // The API key is kept in a UI-only buffer until edited; it is never shown again.
-        var key = apiKeyBuffer;
-        ImGui.SetNextItemWidth(field);
-        if (ImGui.InputText("API key", ref key, 256, ImGuiInputTextFlags.Password))
-        {
-            apiKeyBuffer = key;
-            if (key.Length > 0)
-            {
-                config.ApiKey = key;
-                dirty = true;
-            }
-        }
-        if (apiKeyBuffer.Length == 0 && !string.IsNullOrEmpty(config.ApiKey))
-            Kos.HelpMarker("A key is set. Type a new one to replace it.");
-
+        Kos.Section("Translation provider");
+        if (!config.CanSave()) Kos.Callout("Could not load settings. Changes are temporary.", ImGuiColors.DalamudOrange);
+        baseUrlBuffer ??= config.ApiBaseUrl ?? string.Empty;
+        modelBuffer ??= config.Model ?? string.Empty;
+        if (provider < 0) provider = Configuration.ProviderIndex(baseUrlBuffer);
+        var width = MathF.Max(100, ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize("Model slug     ").X);
         using (ImRaii.Disabled(testing))
-            if (MaterialKos.Button(testing ? "Testing...##test" : "Test connection##test", MaterialButton.Tonal, FontAwesomeIcon.PlugCircleCheck))
-                _ = TestAsync();
-        if (!testing && !string.IsNullOrEmpty(testResult))
         {
-            ImGui.SameLine();
-            ImGui.AlignTextToFramePadding();
-            using (ImRaii.PushColor(ImGuiCol.Text, testResult.StartsWith("OK") ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed))
-                ImGui.TextWrapped(testResult);
+            ImGui.SetNextItemWidth(width);
+            if (ImGui.Combo("Provider", ref provider, Configuration.Providers))
+            {
+                baseUrlBuffer = provider switch { 0 => Configuration.Router, 1 => Configuration.CommandCode, _ => string.Empty };
+                modelBuffer = Models.ForProvider(provider)?.All[0].Id ?? string.Empty;
+                apiKeyBuffer = testResult = baseUrlError = string.Empty;
+                customModel = clearKey = false;
+            }
+            if (provider == 2)
+            {
+                ImGui.SetNextItemWidth(width);
+                if (ImGui.InputText("Base URL", ref baseUrlBuffer, 512))
+                    apiKeyBuffer = baseUrlError = testResult = string.Empty;
+                Hint("OpenAI-compatible API root, e.g. https://host/v1. Do not include /chat/completions.");
+            }
+            else Hint(baseUrlBuffer);
+
+            var models = Models.ForProvider(provider);
+            if (models != null)
+            {
+                var pick = models.Pick(modelBuffer, ref customModel);
+                ImGui.SetNextItemWidth(width);
+                if (ImGui.Combo("Model", ref pick, models.Labels))
+                {
+                    customModel = pick == models.CustomIndex;
+                    if (!customModel) modelBuffer = models.All[pick].Id;
+                }
+                Hint("USD per million input / output tokens. Prices can change.");
+                if (!customModel && models == Models.CommandCode && modelBuffer == "deepseek/deepseek-v4.1-flash")
+                    Hint("Peak: $0.30 / $1.20 per 1M, Mon-Fri 01-04 and 06-10 UTC.");
+            }
+            if (models == null || customModel)
+            {
+                ImGui.SetNextItemWidth(width);
+                ImGui.InputText("Model slug", ref modelBuffer, 200);
+                if (provider == 1) Hint("Use a Command Code model that supports /chat/completions.");
+            }
+            var same = baseUrlBuffer.Trim().TrimEnd('/') == (config.ApiBaseUrl ?? string.Empty).TrimEnd('/');
+            if (same && !string.IsNullOrEmpty(config.ApiKey))
+                ImGui.Checkbox("Remove saved key", ref clearKey);
+            else clearKey = false;
+            using (ImRaii.Disabled(clearKey))
+            {
+                ImGui.SetNextItemWidth(width);
+                ImGui.InputText("API key", ref apiKeyBuffer, 512, ImGuiInputTextFlags.Password);
+            }
+            Hint(same && !string.IsNullOrEmpty(config.ApiKey) ? "Leave blank to keep the saved key." : "Enter a key for this endpoint. Keys are not transferred.");
+            var pending = !same || config.Model != modelBuffer.Trim() || clearKey || apiKeyBuffer.Length > 0;
+            if (pending)
+            {
+                testResult = string.Empty;
+                ImGui.TextWrapped($"Still active: {config.ApiBaseUrl} / {config.Model}. Applying pauses incoming translation.");
+                if (ImGui.Button("Apply provider"))
+                {
+                    try
+                    {
+                        config.ApplyBackend(baseUrlBuffer, modelBuffer, apiKeyBuffer, clearKey);
+                        plugin.Translator.Requests.CancelPending();
+                        plugin.Llm.Configure(baseUrlBuffer.Trim(), config.ApiKey);
+                        dirty = true;
+                        ResetDraft();
+                    }
+                    catch (ArgumentException ex) { baseUrlError = ex.Message; }
+                }
+                ImGui.SameLine();
+                if (ImGui.Button("Discard changes")) ResetDraft();
+                if (baseUrlError.Length > 0) Kos.Callout(baseUrlError, ImGuiColors.DalamudRed);
+            }
+            else if (MaterialKos.Button(testing ? "Testing...##test" : "Test connection##test", MaterialButton.Tonal, FontAwesomeIcon.PlugCircleCheck))
+                _ = TestAsync();
         }
+        if (!testing && testResult.Length > 0) ImGui.TextWrapped(testResult);
 
         // 02 Rate limit
         Kos.Section("Rate limit", "02");
@@ -650,10 +684,11 @@ public sealed class BabelWindow : Window, IDisposable
         ImGui.SetNextItemWidth(200);
         if (ImGui.Combo("Translate incoming into", ref nativeIndex, Languages.All))
         {
+            plugin.Translator.Requests.CancelPending();
             config.NativeLanguage = Languages.All[nativeIndex];
             dirty = true;
         }
-        ImGui.TextUnformatted("Languages you write in (the first is the default target)");
+        ImGui.TextUnformatted("Known languages (excluded from outgoing targets)");
         for (var i = 0; i < config.KnownLanguages.Count; i++)
         {
             using var lid = ImRaii.PushId(i);
@@ -661,6 +696,7 @@ public sealed class BabelWindow : Window, IDisposable
             ImGui.SetNextItemWidth(200);
             if (ImGui.Combo("##lang", ref langIndex, Languages.All))
             {
+                plugin.Translator.Requests.CancelOutgoing();
                 config.KnownLanguages[i] = Languages.All[langIndex];
                 dirty = true;
             }
@@ -672,8 +708,10 @@ public sealed class BabelWindow : Window, IDisposable
                 break;
             }
         }
-        if (MaterialKos.Button("Add language##add", MaterialButton.Tonal, FontAwesomeIcon.Plus))
+        if (Languages.All.Any(l => !config.KnownLanguages.Contains(l)) &&
+            MaterialKos.Button("Add language##add", MaterialButton.Tonal, FontAwesomeIcon.Plus))
         {
+            plugin.Translator.Requests.CancelOutgoing();
             config.KnownLanguages.Add(
                 Languages.All.FirstOrDefault(l => !config.KnownLanguages.Contains(l)) ?? Languages.All[0]);
             dirty = true;
@@ -685,12 +723,17 @@ public sealed class BabelWindow : Window, IDisposable
         var translateIncoming = config.TranslateIncoming;
         if (MaterialKos.Switch("Translate incoming chat", ref translateIncoming))
         {
+            plugin.Translator.Requests.CancelIncoming();
             config.TranslateIncoming = translateIncoming;
             dirty = true;
         }
-        Hint("Translations appear in the Chat tab of this window only, never in game chat.");
+        Hint("Translations appear in Babel14 and its optional overlay, never in game chat.");
         ImGui.TextUnformatted("Watched channels");
-        dirty |= DrawChannelChips(config);
+        if (DrawChannelChips(config))
+        {
+            plugin.Translator.Requests.CancelIncoming();
+            dirty = true;
+        }
 
         // 05 Phrasebook and memory
         Kos.Section("Phrasebook and memory", "05");
@@ -751,6 +794,9 @@ public sealed class BabelWindow : Window, IDisposable
 
         // 07 Window
         Kos.Section("Window", "07");
+        var visible = config.ShowOverlay;
+        if (MaterialKos.Switch("Always show translations", ref visible)) plugin.SetOverlay(visible);
+        Hint("Keeps a separate translation window open when you close /babel. Does not enable incoming chat.");
         var frosted = config.FrostedWindow;
         if (MaterialKos.Switch("Frosted window", ref frosted))
         {
@@ -759,12 +805,7 @@ public sealed class BabelWindow : Window, IDisposable
         }
         Kos.HelpMarker("Blurs the game behind this window. Off by default.");
 
-        if (dirty)
-        {
-            try { plugin.Llm.Configure(config.ApiBaseUrl, config.ApiKey); }
-            catch (ArgumentException ex) { baseUrlError = ex.Message; }
-            config.Save();
-        }
+        if (dirty) config.Save();
     }
 
     /// <summary>One chip per channel, flowing onto new lines at the window edge. True when the set changed.</summary>
@@ -801,6 +842,7 @@ public sealed class BabelWindow : Window, IDisposable
         testResult = string.Empty;
         try
         {
+            LlmClient.ValidateBaseUrl(config.ApiBaseUrl);
             if (string.IsNullOrWhiteSpace(config.ApiKey))
                 throw new InvalidOperationException("Set your API key first.");
 

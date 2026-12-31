@@ -31,11 +31,19 @@ public sealed class Plugin : IDalamudPlugin
 
     public readonly WindowSystem WindowSystem = new("Babel14");
     private readonly BabelWindow window;
-    private string? pendingCopy;
+    private readonly TranslationOverlay overlay;
+
+    public void SetOverlay(bool visible)
+    {
+        overlay.IsOpen = visible;
+        Configuration.ShowOverlay = visible;
+        Configuration.Save();
+    }
+    private (string Text, System.Threading.CancellationToken Delivery)? pendingCopy;
 
     public Plugin()
     {
-        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Configuration = Configuration.Load(() => PluginInterface.GetPluginConfig());
         var priorVersion = Configuration.Version;
         Configuration.Migrate();
         if (priorVersion != Configuration.Version)
@@ -53,7 +61,9 @@ public sealed class Plugin : IDalamudPlugin
         window = new BabelWindow(this, Log);
         if (Configuration.ShowPrivacyNotice)
             window.IsOpen = true;
+        overlay = new TranslationOverlay(this);
         WindowSystem.AddWindow(window);
+        WindowSystem.AddWindow(overlay);
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
@@ -76,6 +86,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
 
         WindowSystem.RemoveAllWindows();
+        overlay.Dispose();
         window.Dispose();
         Translator.Dispose();
         Llm.Dispose();
@@ -89,7 +100,7 @@ public sealed class Plugin : IDalamudPlugin
         Llm.RequestInterval = TimeSpan.FromSeconds(Configuration.RequestIntervalSeconds);
 
     /// <summary>Copies on the next frame, inside the draw handler, so it works from commands and background tasks.</summary>
-    public void QueueCopy(string text) => pendingCopy = text;
+    public void QueueCopy(string text) => pendingCopy = (text, Translator.Requests.Outgoing);
 
     private void OnDraw()
     {
@@ -97,7 +108,8 @@ public sealed class Plugin : IDalamudPlugin
         if (pendingCopy is { } copy)
         {
             pendingCopy = null;
-            Dalamud.Bindings.ImGui.ImGui.SetClipboardText(copy);
+            if (!copy.Delivery.IsCancellationRequested)
+                Dalamud.Bindings.ImGui.ImGui.SetClipboardText(copy.Text);
         }
         WindowSystem.Draw();
     }
@@ -117,22 +129,15 @@ public sealed class Plugin : IDalamudPlugin
 
     private async Task SendFromCommandAsync(string text)
     {
+        var delivery = Translator.Requests.Outgoing;
         try
         {
-            var target = Configuration.KnownLanguages.Count > 0
-                ? Configuration.KnownLanguages[0]
-                : "English";
-            // Command sending uses the "other" language: translate outgoing into the first
-            // known language that differs from the native one, if any.
-            var other = Configuration.KnownLanguages.FirstOrDefault(l =>
-                !string.IsNullOrWhiteSpace(l) &&
-                !l.Equals(Configuration.NativeLanguage, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(other))
-                target = other;
+            var target = Configuration.Target() ?? throw new InvalidOperationException("No target language available.");
 
             var translated = await Translator.TranslateOutgoingAsync(text, target, Configuration.OutgoingTone).ConfigureAwait(false);
             await Framework.RunOnFrameworkThread(() =>
             {
+                if (delivery.IsCancellationRequested) return;
                 Translator.PublishOutgoing(text, target, translated);
                 QueueCopy(translated.Text);
                 window.ShowFeed();
@@ -147,6 +152,7 @@ public sealed class Plugin : IDalamudPlugin
             Log.Error(ex, "Babel: /babel send failed");
             await Framework.RunOnFrameworkThread(() =>
             {
+                if (delivery.IsCancellationRequested) return;
                 Translator.ReportError($"/babel send failed: {ex.Message}");
                 window.ShowFeed();
             }).ConfigureAwait(false);

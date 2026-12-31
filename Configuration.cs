@@ -11,13 +11,54 @@ namespace Babel14;
 public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; }
+    public bool ShowOverlay { get; set; }
+    [NonSerialized] private bool readOnly;
+
+    public static Configuration Load(Func<object?> read)
+    {
+        try
+        {
+            var raw = read();
+            if (raw == null) return new Configuration();
+            if (raw is Configuration { Version: >= 0 and <= 3 } config) return config;
+        }
+        catch (Exception) { }
+        return new Configuration { readOnly = true };
+    }
+
+    public bool CanSave() => !readOnly;
 
     // --- LLM backend ---
     /// <summary>Base URL of an OpenAI-compatible chat completions endpoint.</summary>
     public string ApiBaseUrl { get; set; } = "https://openrouter.ai/api/v1";
 
     /// <summary>Model name, e.g. openrouter/free, openai/gpt-4o-mini, deepseek-chat, llama3...</summary>
-    public string Model { get; set; } = "openrouter/free";
+    public string Model { get; set; } = Models.OpenRouter.All[0].Id;
+
+    public const string Router = "https://openrouter.ai/api/v1";
+    public const string CommandCode = "https://api.commandcode.ai/provider/v1";
+    public static readonly string[] Providers = { "OpenRouter", "Command Code", "Custom" };
+
+    public static int ProviderIndex(string? url) => url?.TrimEnd('/') switch
+    {
+        Router => 0,
+        CommandCode => 1,
+        _ => 2,
+    };
+
+    public void ApplyBackend(string url, string model, string replacementKey, bool clearKey)
+    {
+        var root = url.Trim().TrimEnd('/');
+        LlmClient.ValidateBaseUrl(root);
+        if (string.IsNullOrWhiteSpace(model)) throw new ArgumentException("Enter a model ID.");
+        var changed = !string.Equals(ApiBaseUrl?.TrimEnd('/'), root, StringComparison.Ordinal);
+        if (changed || model.Trim() != Model || clearKey || replacementKey.Length > 0)
+            TranslateIncoming = false;
+        if (changed || clearKey || replacementKey.Length > 0)
+            ApiKey = clearKey ? string.Empty : replacementKey.Trim();
+        ApiBaseUrl = root;
+        Model = model.Trim();
+    }
 
     /// <summary>API key. Stored locally in plugin config.</summary>
     public string ApiKey { get; set; } = string.Empty;
@@ -80,8 +121,20 @@ public class Configuration : IPluginConfiguration
     /// <summary>Frosted glass behind the window (KosLib). Off by default.</summary>
     public bool FrostedWindow { get; set; }
 
+    public string[] Targets() => Array.FindAll(Languages.All, language =>
+        !language.Equals(NativeLanguage?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        !KnownLanguages.Exists(known => language.Equals(known?.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    public string? Target(string? selection = null)
+    {
+        var eligible = Targets();
+        return Array.IndexOf(eligible, selection) >= 0 ? selection : Array.Find(eligible, _ => true);
+    }
+
     public void Migrate()
     {
+        if (KnownLanguages == null || (Version < 3 && KnownLanguages.Count == 0))
+            KnownLanguages = new() { Languages.DefaultKnown };
         if (Version < 2)
             WatchedChannels = DefaultChannels();
         if (Version < 3)
@@ -101,5 +154,8 @@ public class Configuration : IPluginConfiguration
             : 4f;
     }
 
-    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
+    public void Save()
+    {
+        if (!readOnly) Plugin.PluginInterface.SavePluginConfig(this);
+    }
 }

@@ -27,13 +27,12 @@ public class LlmRequestTests
     [InlineData("https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1/chat/completions")]
     [InlineData("https://openrouter.ai/api/v1///", "https://openrouter.ai/api/v1/chat/completions")]
     [InlineData("http://localhost:11434/v1", "http://localhost:11434/v1/chat/completions")]
-    [InlineData("", "https://openrouter.ai/api/v1/chat/completions")]
-    [InlineData("   ", "https://openrouter.ai/api/v1/chat/completions")]
+    [InlineData("https://api.commandcode.ai/provider/v1", "https://api.commandcode.ai/provider/v1/chat/completions")]
     public async Task PostsToChatCompletionsUnderTheBaseUrl(string baseUrl, string expected)
     {
         var h = new Capture();
         using var llm = new LlmClient(h);
-        llm.Configure(baseUrl, "k");
+        llm.Configure(baseUrl, "fixture-credential");
         await llm.TranslateAsync("m", "s", "hello");
         Assert.Equal(HttpMethod.Post, h.Request!.Method);
         Assert.Equal(expected, h.Request.RequestUri!.ToString());
@@ -89,7 +88,7 @@ public class LlmRequestTests
     {
         var h = new Capture();
         using var llm = new LlmClient(h);
-        llm.Configure(baseUrl, "k");
+        llm.Configure(baseUrl, "fixture-credential");
         await llm.TranslateAsync("m", "s", "hello");
         Assert.Equal(expected, h.Body.Contains("\"reasoning\":{\"enabled\":false}"));
         Assert.Equal(expected, h.Body.Contains("reasoning"));

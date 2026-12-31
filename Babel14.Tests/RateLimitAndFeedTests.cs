@@ -9,6 +9,46 @@ namespace Babel14.Tests;
 /// <summary>The request rate limit, and the window feed every translation now goes to instead of game chat.</summary>
 public class RateLimitAndFeedTests
 {
+    [Fact]
+    public void CompactDisplayIsOptInAndPersistsIndependently()
+    {
+        var c = Newtonsoft.Json.JsonConvert.DeserializeObject<Configuration>("{\"Version\":3,\"ShowOverlay\":true}")!;
+        Assert.Contains("\"ShowOverlay\":true", Newtonsoft.Json.JsonConvert.SerializeObject(c));
+        Assert.DoesNotContain("\"ShowOverlay\":true", Newtonsoft.Json.JsonConvert.SerializeObject(new Configuration()));
+        Assert.False(c.TranslateIncoming);
+    }
+
+    [Fact]
+    public void KnownLanguageEditInvalidatesComposeAndCommandTokens()
+    {
+        using var requests = new TranslationRequests();
+        var compose = requests.Outgoing;
+        var command = requests.Outgoing;
+        var incoming = requests.Incoming;
+        requests.CancelOutgoing();
+        Assert.True(compose.IsCancellationRequested);
+        Assert.True(command.IsCancellationRequested);
+        Assert.False(incoming.IsCancellationRequested);
+        Assert.False(requests.Outgoing.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void IncomingChangesPreserveOutgoingButSwitchAndUnloadInvalidateDelivery()
+    {
+        var requests = new TranslationRequests();
+        var incoming = requests.Incoming;
+        var outgoing = requests.Outgoing;
+        requests.CancelIncoming();
+        Assert.True(incoming.IsCancellationRequested);
+        Assert.False(outgoing.IsCancellationRequested);
+        requests.CancelPending();
+        Assert.True(outgoing.IsCancellationRequested);
+        var current = requests.Outgoing;
+        Assert.False(current.IsCancellationRequested);
+        requests.Dispose();
+        Assert.True(current.IsCancellationRequested);
+    }
+
     private sealed class Clock
     {
         public DateTime Now = new(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
@@ -85,7 +125,7 @@ public class RateLimitAndFeedTests
     {
         var h = new Ok();
         using var llm = new LlmClient(h);
-        llm.Configure("https://example.invalid/v1", "k");
+        llm.Configure("https://example.invalid/v1", "fixture-credential");
         llm.RequestInterval = TimeSpan.FromMilliseconds(300);
         // Slots are reserved when each call starts, so the k-th request may not leave before k intervals have passed.
         // Measured from the start, not between sends: a slow first send (JIT, a busy CI runner) shortens the gap after
@@ -103,7 +143,7 @@ public class RateLimitAndFeedTests
     {
         var h = new Ok();
         using var llm = new LlmClient(h);
-        llm.Configure("https://example.invalid/v1", "k");
+        llm.Configure("https://example.invalid/v1", "fixture-credential");
         llm.RequestInterval = TimeSpan.FromSeconds(30);
         await llm.TranslateAsync("m", "s", "first");
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));

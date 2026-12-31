@@ -20,6 +20,7 @@
   <ItemGroup>
     <Compile Include="..\Configuration.cs" Link="Configuration.cs" />
     <Compile Include="..\Services\RequestPacer.cs" Link="RequestPacer.cs" />
+    <Compile Include="..\Services\TranslationRequests.cs" Link="TranslationRequests.cs" />
     <Compile Include="..\Services\TranslationFeed.cs" Link="TranslationFeed.cs" />
     <Compile Include="..\Services\LlmClient.cs" Link="LlmClient.cs" />
     <Compile Include="..\Services\TextMatch.cs" Link="TextMatch.cs" />

@@ -15,12 +15,31 @@ public class LanguagesTests
     }
 
     [Fact]
-    public void DefaultsAreJapaneseIncomingAndEnglishKnown()
+    public void DefaultsAreEnglishIncomingAndEnglishKnown()
     {
-        Assert.Equal("Japanese", Languages.DefaultNative);
+        Assert.Equal("English", Languages.DefaultNative);
         Assert.Equal("English", Languages.DefaultKnown);
-        Assert.Equal(Languages.All[0], Languages.DefaultNative);
-        Assert.Equal(Languages.All[1], Languages.DefaultKnown);
+        Assert.Equal("Japanese", Languages.All[0]);
+        Assert.Equal(Languages.DefaultKnown, Languages.All[1]);
+    }
+
+    [Fact]
+    public void OutgoingExcludesOwnLanguagesEvenAfterSettingsChange()
+    {
+        var c = new Configuration { Version = 3, KnownLanguages = new() };
+        c.Migrate();
+        Assert.Empty(c.KnownLanguages);
+        Assert.Equal("English", Assert.Single(new Configuration().KnownLanguages));
+        Assert.Equal("Japanese", c.Target("English"));
+        Assert.Equal("German", c.Target("German"));
+        foreach (var native in Languages.All)
+        {
+            c.NativeLanguage = native;
+            Assert.DoesNotContain(native, c.Targets());
+            Assert.NotEqual(native, c.Target(native));
+        }
+        c.KnownLanguages = new(Languages.All);
+        Assert.Null(c.Target());
     }
 
     [Theory]

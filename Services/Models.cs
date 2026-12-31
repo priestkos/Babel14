@@ -2,38 +2,68 @@ using System;
 
 namespace Babel14.Services;
 
-/// <summary>
-/// Model presets offered in Settings. The prices are a snapshot of openrouter.ai/api/v1/models
-/// taken 2026-11-02, in USD per 1M tokens (prompt / completion). OpenRouter changes them without
-/// notice: to refresh, re-read that endpoint and edit the labels here.
-/// </summary>
-public static class Models
+// USD per million input / output tokens, 2026-12-31. Refresh from openrouter.ai/api/v1/models
+// and commandcode.ai/docs/plans/goat, checking exact /chat/completions IDs against /provider/v1/models.
+public sealed class Models
 {
     public readonly record struct Choice(string Id, string Label);
 
-    public static readonly Choice[] All =
+    public static readonly Models OpenRouter = new(new Choice[]
     {
-        new("openrouter/free", "openrouter/free - free (rotates between free models)"),
-        new("google/gemma-4-31b-it:free", "google/gemma-4-31b-it:free - free"),
-        new("nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-lightning:free - free"),
-        new("inclusionai/ling-3.0-flash", "inclusionai/ling-3.0-flash - $0.02 / $0.06 per 1M"),
-        new("z-ai/glm-5.3-flash", "z-ai/glm-5.3-flash - $0.03 / $0.09 per 1M"),
-        new("qwen/qwen3.7-flash", "qwen/qwen3.7-flash - $0.03 / $0.13 per 1M - recommended"),
-        new("mistralai/mistral-nemo", "mistralai/mistral-nemo - $0.03 / $0.03 per 1M"),
-        new("mistralai/mistral-small-24b-instruct-2501", "mistral-small-24b-instruct-2501 - $0.05 / $0.08 per 1M"),
-        new("openai/gpt-5-nano", "openai/gpt-5-nano - $0.05 / $0.40 per 1M"),
-        new("google/gemini-2.5-flash-lite", "google/gemini-2.5-flash-lite - $0.10 / $0.40 per 1M"),
-        new("anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5 - $0.10 / $0.50 per 1M"),
+        new("google/gemma-4-31b-it:free", "Gemma 4 31B - free"),
+        new("google/gemma-4-26b-a4b-it:free", "Gemma 4 26B - free"),
+        new("qwen/qwen3.7-flash", "Qwen 3.7 Flash - $0.03 / $0.13 per 1M - recommended"),
+        new("deepseek/deepseek-v4.1-flash", "DeepSeek V4.1 Flash - $0.05 / $0.24 per 1M"),
+        new("google/gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite - $0.10 / $0.40 per 1M"),
+        new("openai/gpt-4.1-nano", "GPT-4.1 Nano - $0.10 / $0.40 per 1M"),
+        new("qwen/qwen3-235b-a22b-2507", "Qwen 3 235B 2507 - $0.09 / $0.55 per 1M"),
+        new("qwen/qwen3.8-flash", "Qwen 3.8 Flash - $0.15 / $0.47 per 1M"),
+        new("openai/gpt-4o-mini", "GPT-4o Mini - $0.15 / $0.60 per 1M"),
+        new("google/gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite - $0.25 / $1.50 per 1M"),
+    });
+
+    public static readonly Models CommandCode = new(new Choice[]
+    {
+        new("Qwen/Qwen3.7-Flash", "Qwen 3.7 Flash - $0.03 / $0.13 per 1M - recommended"),
+        new("tencent/hy4.1-flash", "Tencent Hy4.1 Flash - $0.07 / $0.281 per 1M"),
+        new("thinkingmachines/inkling-2-mini", "Inkling 2 Mini - $0.075 / $0.30 per 1M"),
+        new("meta/muse-ember-1.1", "Muse Ember 1.1 - $0.07 / $0.35 per 1M"),
+        new("stepfun/Step-3.5-Flash", "Step 3.5 Flash - $0.09 / $0.30 per 1M"),
+        new("mistral/mistral-5-nano", "Mistral 5 Nano - $0.105 / $0.30 per 1M"),
+        new("xiaomi/mimo-v2.6-flash", "MiMo V2.6 Flash - $0.14 / $0.28 per 1M"),
+        new("z-ai/glm-5.3-flash", "GLM-5.3 Flash - $0.15 / $0.50 per 1M"),
+        new("Qwen/Qwen3.8-Flash", "Qwen 3.8 Flash - $0.16 / $0.47 per 1M"),
+        new("deepseek/deepseek-v4.1-flash", "DeepSeek V4.1 Flash - $0.15 / $0.60 per 1M off-peak"),
+    });
+
+    public static Models? ForProvider(int provider) => provider switch
+    {
+        0 => OpenRouter,
+        1 => CommandCode,
+        _ => null,
     };
 
-    /// <summary>Combo labels: one per preset, then the free-text option last.</summary>
-    public static readonly string[] Labels = BuildLabels();
+    public readonly Choice[] All;
+    public readonly string[] Labels;
+    public int CustomIndex => All.Length;
 
-    /// <summary>Index of the "enter any slug" entry, which sits after every preset.</summary>
-    public static int CustomIndex => All.Length;
+    private Models(Choice[] choices)
+    {
+        All = choices;
+        Labels = new string[All.Length + 1];
+        for (var i = 0; i < All.Length; i++)
+            Labels[i] = All[i].Label;
+        Labels[^1] = "Custom - enter model slug";
+    }
 
-    /// <summary>Preset index for a configured model id, or -1 when it is not one of the presets.</summary>
-    public static int IndexOf(string? id)
+    public int Pick(string? id, ref bool manual)
+    {
+        var index = IndexOf(id);
+        manual |= index < 0;
+        return manual ? CustomIndex : index;
+    }
+
+    public int IndexOf(string? id)
     {
         for (var i = 0; i < All.Length; i++)
         {
@@ -42,14 +72,5 @@ public static class Models
         }
 
         return -1;
-    }
-
-    private static string[] BuildLabels()
-    {
-        var labels = new string[All.Length + 1];
-        for (var i = 0; i < All.Length; i++)
-            labels[i] = All[i].Label;
-        labels[All.Length] = "Custom - type any model slug";
-        return labels;
     }
 }

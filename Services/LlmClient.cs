@@ -37,19 +37,18 @@ public sealed class LlmClient : IDisposable
         set { lock (gate) requestInterval = value < TimeSpan.Zero ? TimeSpan.Zero : value; }
     }
 
+    internal static HttpClientHandler CreateHandler() => new() { AllowAutoRedirect = false, UseCookies = false };
+
     // The parameters let offline tests stub the HTTP layer and shorten the wait.
     public LlmClient(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
     {
-        http = handler == null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) : new HttpClient(handler);
+        http = new HttpClient(handler ?? CreateHandler());
         http.Timeout = timeout ?? TimeSpan.FromSeconds(20);
     }
 
     public void Configure(string baseUrl, string apiKey)
     {
         var root = (baseUrl ?? string.Empty).TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(root))
-            root = "https://openrouter.ai/api/v1";
-
         ValidateBaseUrl(root);
         lock (gate)
         {
@@ -60,6 +59,8 @@ public sealed class LlmClient : IDisposable
 
     public static void ValidateBaseUrl(string root)
     {
+        if (root.TrimEnd('/').EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Enter the API root without /chat/completions.");
         if (!Uri.TryCreate(root, UriKind.Absolute, out var uri)
             || !string.IsNullOrEmpty(uri.UserInfo)
             || !string.IsNullOrEmpty(uri.Query)
@@ -117,6 +118,7 @@ public sealed class LlmClient : IDisposable
 
         ValidateBaseUrl(root);
 
+        cancellationToken.ThrowIfCancellationRequested();
         // Rate limit: wait for this request's slot before anything leaves the client.
         var wait = Pacer.Reserve(interval);
         if (wait > TimeSpan.Zero)
@@ -153,11 +155,11 @@ public sealed class LlmClient : IDisposable
             var (body, whole) = await ReadBodyAsync(resp.Content, limited.Token).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
-                throw new HttpRequestException($"LLM API {(int)resp.StatusCode}: {Truncate(body, 300)}");
+                throw new HttpRequestException($"LLM API {(int)resp.StatusCode}: request rejected.");
             if (!whole)
                 throw new HttpRequestException($"LLM API: the reply is too large (over {MaxResponseBytes / 1024} KB).");
 
-            return ParseReply(body);
+            return ParseReply(body, key);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -183,13 +185,15 @@ public sealed class LlmClient : IDisposable
         return (await bytes.ReadAsStringAsync(token).ConfigureAwait(false), whole);
     }
 
-    private static string ParseReply(string body)
+    private static string ParseReply(string body, string key)
     {
         using var doc = JsonDocument.Parse(body);
         var root = doc.RootElement;
         // Some providers answer 200 with an error object instead of choices.
         if (root.TryGetProperty("error", out var error))
         {
+            if (!string.IsNullOrEmpty(key))
+                throw new HttpRequestException("LLM API error: provider returned an error instead of a translation.");
             var detail = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m)
                 ? m.ToString()
                 : error.ToString();
@@ -206,6 +210,8 @@ public sealed class LlmClient : IDisposable
             .GetProperty("content")
             .GetString();
 
+        if (!string.IsNullOrWhiteSpace(key) && text?.Contains(key.Trim(), StringComparison.Ordinal) == true)
+            throw new HttpRequestException("LLM API: rejected a reply containing the configured credential.");
         return (text ?? string.Empty).Trim();
     }
 
