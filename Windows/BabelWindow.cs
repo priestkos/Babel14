@@ -656,8 +656,7 @@ public sealed class BabelWindow : Window, IDisposable
         }
         if (!testing && testResult.Length > 0) ImGui.TextWrapped(testResult);
 
-        // 02 Rate limit
-        Kos.Section("Rate limit", "02");
+        Kos.Section("Rate limit");
         var interval = config.RequestIntervalSeconds;
         ImGui.SetNextItemWidth(field);
         if (ImGui.SliderFloat("Seconds between requests", ref interval, Configuration.MinRequestInterval, Configuration.MaxRequestInterval, "%.1f s"))
@@ -668,8 +667,7 @@ public sealed class BabelWindow : Window, IDisposable
         }
         Hint($"At most {60f / config.RequestIntervalSeconds:0.#} requests a minute; lines beyond that wait their turn (up to 8 incoming, the rest are skipped). Phrasebook and memory answers need no request and never wait. OpenRouter allows 20 a minute on free models.");
 
-        // 03 Languages
-        Kos.Section("Languages", "03");
+        Kos.Section("Languages");
         var nativeIndex = Languages.IndexOf(config.NativeLanguage);
         ImGui.SetNextItemWidth(200);
         if (ImGui.Combo("Translate incoming into", ref nativeIndex, Languages.All))
@@ -707,8 +705,7 @@ public sealed class BabelWindow : Window, IDisposable
             dirty = true;
         }
 
-        // 04 Incoming chat
-        Kos.Section("Incoming chat", "04");
+        Kos.Section("Incoming chat");
         Kos.Callout("When this is on, messages from the channels picked below, private and group chat included, are sent to the configured LLM provider, which may keep or process them under its privacy policy.", ImGuiColors.DalamudOrange);
         var translateIncoming = config.TranslateIncoming;
         if (MaterialKos.Switch("Translate incoming chat", ref translateIncoming))
@@ -725,8 +722,7 @@ public sealed class BabelWindow : Window, IDisposable
             dirty = true;
         }
 
-        // 05 Phrasebook and memory
-        Kos.Section("Phrasebook and memory", "05");
+        Kos.Section("Phrasebook and memory");
         var usePhrasebook = config.UsePhrasebook;
         if (MaterialKos.Switch($"Built-in phrasebook ({PhraseBook.Count} common lines)", ref usePhrasebook))
         {
@@ -749,8 +745,7 @@ public sealed class BabelWindow : Window, IDisposable
             _ = Task.Run(memory.Save); // off the draw thread: it may have to wait for a save already running
         }
 
-        // 06 Discord
-        Kos.Section("Discord", "06");
+        Kos.Section("Discord");
         var relay = plugin.Translator.Relay;
         var bridge = relay.BridgeVersion();
         if (bridge is null)
@@ -782,8 +777,7 @@ public sealed class BabelWindow : Window, IDisposable
             ImGui.TextDisabled(relay.Status);
         }
 
-        // 07 Window
-        Kos.Section("Window", "07");
+        Kos.Section("Window");
         var visible = config.ShowOverlay;
         if (MaterialKos.Switch("Always show translations", ref visible)) plugin.SetOverlay(visible);
         Hint("Keeps a separate translation window open when you close /babel. Does not enable incoming chat.");
