@@ -19,7 +19,7 @@ public enum RomajiOf
 /// <summary>
 /// Romaji for the window. The model writes it as a last "Romaji: ..." line in the same reply, so it costs no extra
 /// request; this file decides when to ask and splits it back off. The romaji is only ever shown, never copied with the
-/// translation (Translate &amp; copy and /babel send copy the Japanese alone). Pure: the tests link it.
+/// translation (Translate &amp; copy copies the Japanese alone). Pure: the tests link it.
 /// </summary>
 public static class Romaji
 {

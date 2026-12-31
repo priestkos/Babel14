@@ -32,7 +32,6 @@ public sealed class BabelWindow : Window, IDisposable
     private string sendStatus = string.Empty;
     private bool sending;
     private int shownVersion = -1;
-    private bool selectChat;
 
     // Phrasebook tab state
     private string phraseFilter = string.Empty;
@@ -85,13 +84,6 @@ public sealed class BabelWindow : Window, IDisposable
         windowTheme = null;
     }
 
-    /// <summary>Opens the window on the Chat tab (after /babel send).</summary>
-    public void ShowFeed()
-    {
-        IsOpen = true;
-        selectChat = true;
-    }
-
     /// <summary>MaterialKos in KosMos colours, pushed before ImGui begins the window (as StripDeathroll14, MapParty14).</summary>
     public override void PreDraw()
     {
@@ -130,9 +122,7 @@ public sealed class BabelWindow : Window, IDisposable
         var feed = plugin.Translator.Feed;
         var unseen = feed.Unseen;
         var chatLabel = unseen > 0 ? $"Chat ({unseen})###chat" : "Chat###chat";
-        var chatFlags = selectChat ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-        selectChat = false;
-        if (ImGui.BeginTabItem(chatLabel, chatFlags))
+        if (ImGui.BeginTabItem(chatLabel))
         {
             DrawChatTab(feed);
             ImGui.EndTabItem();

@@ -1,7 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
 using Babel14.Services;
 using Babel14.Windows;
 using Dalamud.Game.Command;
@@ -23,7 +21,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
 
-    private const string CommandName = "/babel";
+    private readonly BabelCommands commands;
 
     public Configuration Configuration { get; init; }
     public LlmClient Llm { get; }
@@ -65,10 +63,11 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(window);
         WindowSystem.AddWindow(overlay);
 
-        CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
+        commands = new BabelCommands(ToggleMain, () => SetOverlay(!overlay.IsOpen));
+        commands.Register((name, run) => CommandManager.AddHandler(name, new CommandInfo((_, args) => run(args))
         {
-            HelpMessage = "Toggle the Babel translation window. /babel send <text> - translate into the window and copy it to the clipboard."
-        });
+            HelpMessage = $"Toggle Babel14. {name} hud toggles the translation overlay."
+        }));
 
         Kos.Mono = PluginInterface.UiBuilder.MonoFontHandle; // section tags; Dalamud owns the handle
         PluginInterface.UiBuilder.Draw += OnDraw;
@@ -80,7 +79,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
-        CommandManager.RemoveHandler(CommandName);
+        commands.Unregister(name => CommandManager.RemoveHandler(name));
         PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleMain;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
@@ -99,7 +98,7 @@ public sealed class Plugin : IDalamudPlugin
     public void ApplyRateLimit() =>
         Llm.RequestInterval = TimeSpan.FromSeconds(Configuration.RequestIntervalSeconds);
 
-    /// <summary>Copies on the next frame, inside the draw handler, so it works from commands and background tasks.</summary>
+    /// <summary>Copies on the next frame, inside the draw handler.</summary>
     public void QueueCopy(string text) => pendingCopy = (text, Translator.Requests.Outgoing);
 
     private void OnDraw()
@@ -112,50 +111,5 @@ public sealed class Plugin : IDalamudPlugin
                 Dalamud.Bindings.ImGui.ImGui.SetClipboardText(copy.Text);
         }
         WindowSystem.Draw();
-    }
-
-    private void OnCommand(string command, string args)
-    {
-        if (args.StartsWith("send ", StringComparison.OrdinalIgnoreCase))
-        {
-            var text = args[5..].Trim();
-            if (text.Length > 0)
-                _ = SendFromCommandAsync(text);
-            return;
-        }
-
-        window.Toggle();
-    }
-
-    private async Task SendFromCommandAsync(string text)
-    {
-        var delivery = Translator.Requests.Outgoing;
-        try
-        {
-            var target = Configuration.Target() ?? throw new InvalidOperationException("No target language available.");
-
-            var translated = await Translator.TranslateOutgoingAsync(text, target, Configuration.OutgoingTone).ConfigureAwait(false);
-            await Framework.RunOnFrameworkThread(() =>
-            {
-                if (delivery.IsCancellationRequested) return;
-                Translator.PublishOutgoing(text, target, translated);
-                QueueCopy(translated.Text);
-                window.ShowFeed();
-            }).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Plugin unloading.
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Babel: /babel send failed");
-            await Framework.RunOnFrameworkThread(() =>
-            {
-                if (delivery.IsCancellationRequested) return;
-                Translator.ReportError($"/babel send failed: {ex.Message}");
-                window.ShowFeed();
-            }).ConfigureAwait(false);
-        }
     }
 }

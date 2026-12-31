@@ -19,6 +19,7 @@
   <!-- Link pure helpers so tests do not need the Dalamud SDK. -->
   <ItemGroup>
     <Compile Include="..\Configuration.cs" Link="Configuration.cs" />
+    <Compile Include="..\Services\BabelCommands.cs" Link="BabelCommands.cs" />
     <Compile Include="..\Services\RequestPacer.cs" Link="RequestPacer.cs" />
     <Compile Include="..\Services\TranslationRequests.cs" Link="TranslationRequests.cs" />
     <Compile Include="..\Services\TranslationFeed.cs" Link="TranslationFeed.cs" />

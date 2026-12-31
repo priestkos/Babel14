@@ -11,8 +11,8 @@ Two-way in-game chat translation for FFXIV, powered by any OpenAI-compatible LLM
 ## What it does
 
 - **Incoming** — opt-in foreign chat in selected channels is translated into the **Chat tab of the Babel14 window**: channel, speaker (`Name@World` for a player from another world, as the game shows it), time, the translation and the original under it. Nothing is printed to game chat. A reply that is just the original text is suppressed. Lines your own character sends (such as a pasted outgoing translation) are never sent for translation.
-- **Outgoing** — write in the compose box under the feed or use `/babel send <text>`; the translation is added to the feed and copied to the clipboard for pasting into the game chat box.
-- **Romaji** — whenever one side is Japanese, the window shows its romaji (Hepburn, `ou`/`uu`, no macrons): under the original for incoming Japanese, under the translation when you translate into Japanese. It comes in the same reply as the translation, so it costs no extra request, and it is remembered with the line. **Translate & copy** and `/babel send` copy the Japanese only, never the romaji; right-click an entry for **Copy romaji**.
+- **Outgoing** — write in the compose box under the feed; the translation is added to the feed and copied to the clipboard for pasting into the game chat box.
+- **Romaji** — whenever one side is Japanese, the window shows its romaji (Hepburn, `ou`/`uu`, no macrons): under the original for incoming Japanese, under the translation when you translate into Japanese. It comes in the same reply as the translation, so it costs no extra request, and it is remembered with the line. **Translate & copy** copies the Japanese only, never the romaji; right-click an entry for **Copy romaji**.
 - **Phrasebook tab** — every built-in English → Japanese line, 97 phrases grouped by what they are for (**Starting a duty**, **Mechanics and calls**, **Deaths, wipes and raises**, **Ending a duty**, **Quick replies**, **Party Finder and loot**, **Away and back**, **Greetings and goodbyes**, **Friends and social**) with the most used first, in **Casual** and **Polite** side by side with their romaji, and a filter box. Click a Japanese line to copy it (Japanese only) and add it to the Chat feed; no request is made. The order within a group is our judgement of FFXIV party chat, not a measured count.
 - **Saved tab** — the last 100 lines the translation memory saved, newest first: original, translation, romaji under the Japanese side, target language and tone, how often each was reused. Filter them, or right-click one to copy the original, translation or romaji, or forget it.
 - **Rate limit** — model requests go out at most one per **4 s** by default (1–30 s in Settings), so a busy channel is translated slowly instead of in a burst.
@@ -48,14 +48,14 @@ With **Send … to Discord** ticked, each translation is also handed to Discord 
 
 | Command | Effect |
 | --- | --- |
-| `/babel` | Toggle the window (also the plugin's main and config UI buttons). |
-| `/babel send <text>` | Translate into Japanese or the first eligible language; the result goes to the window's feed (which opens on the Chat tab) and the clipboard, never to chat. |
+| `/babel` | Toggle the main window. |
+| `/babel hud` | Toggle the always-on translation window independently. Does not enable incoming translation. |
 
 ## Settings
 
 - **Provider**: OpenRouter, Command Code (`https://api.commandcode.ai/provider/v1`) or Custom. Enter the API root, not the full chat completions path. Command Code starts with `Qwen/Qwen3.7-Flash`; use only chat-completions models. Existing URLs, keys and model IDs remain active until **Apply provider**. A different root replaces the old key, never forwards it. Apply pauses incoming translation; review the destination before turning it back on. Discard or close to abandon edits. Test connection checks the applied settings.
 - **Model**: OpenRouter and Command Code each list ten priced models. Choose **Custom** in either list to enter a **Model slug**. A Custom provider shows the slug field directly. For Command Code the list uses GOAT rates and allowances apply. OpenRouter has ten budget presets, starting with free Gemma 4 31B. Try Qwen 3.7 Flash for paid translation. Custom accepts any model ID, including the older `openrouter/free` router. Prices are not quality scores; no comparative translation benchmark was run.
-- **Languages**: new users read and write English. Chat and `/babel send` default to Japanese, skipping the incoming language and all known languages. Chat can select another eligible target. If none remain, remove a known language. Saved incoming choices are preserved.
+- **Languages**: new users read and write English. Chat defaults to Japanese, skipping the incoming language and all known languages. Chat can select another eligible target. If none remain, remove a known language. Saved incoming choices are preserved.
 - **Settings > Window > Always show translations**: a separate movable, resizable feed follows the newest translation when the main window closes. Close it to turn it off. It does not enable incoming translation. The main Chat tab retains originals and copy actions.
 - **Incoming chat** — **Translate incoming chat** switch and one chip per watched channel. Incoming chat export is disabled for both new and existing users after the privacy migration. The one-time notice points to Settings; review the provider warning and select channels before opting in.
 - **Tone** (Chat tab, beside the compose box) — Casual, Polite, Serious, Official or Formal for outgoing translations; saved.

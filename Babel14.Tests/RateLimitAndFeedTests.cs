@@ -19,15 +19,15 @@ public class RateLimitAndFeedTests
     }
 
     [Fact]
-    public void KnownLanguageEditInvalidatesComposeAndCommandTokens()
+    public void KnownLanguageEditInvalidatesComposeAndClipboardTokens()
     {
         using var requests = new TranslationRequests();
         var compose = requests.Outgoing;
-        var command = requests.Outgoing;
+        var clipboard = requests.Outgoing;
         var incoming = requests.Incoming;
         requests.CancelOutgoing();
         Assert.True(compose.IsCancellationRequested);
-        Assert.True(command.IsCancellationRequested);
+        Assert.True(clipboard.IsCancellationRequested);
         Assert.False(incoming.IsCancellationRequested);
         Assert.False(requests.Outgoing.IsCancellationRequested);
     }
