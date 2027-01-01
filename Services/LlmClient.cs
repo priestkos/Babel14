@@ -25,6 +25,8 @@ public sealed class LlmClient : IDisposable
 
     private string baseUrl = "https://openrouter.ai/api/v1";
     private string apiKey = string.Empty;
+    private string? commandSession;
+    private Reasoning effort;
     private TimeSpan requestInterval = TimeSpan.Zero;
 
     /// <summary>Every request through this client (translations and the connection test) takes a slot from here.</summary>
@@ -46,12 +48,15 @@ public sealed class LlmClient : IDisposable
         http.Timeout = timeout ?? TimeSpan.FromSeconds(20);
     }
 
-    public void Configure(string baseUrl, string apiKey)
+    public void Configure(string baseUrl, string apiKey, Reasoning effort = Reasoning.Auto)
     {
         var root = (baseUrl ?? string.Empty).TrimEnd('/');
         ValidateBaseUrl(root);
         lock (gate)
         {
+            if (root != this.baseUrl || apiKey != this.apiKey)
+                commandSession = root == Configuration.CommandCode ? Guid.NewGuid().ToString() : null;
+            this.effort = effort;
             this.baseUrl = root;
             this.apiKey = apiKey ?? string.Empty;
         }
@@ -107,11 +112,15 @@ public sealed class LlmClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         string root;
+        string? session;
+        Reasoning choice;
         string key;
         TimeSpan interval;
         lock (gate)
         {
             root = baseUrl;
+            session = commandSession;
+            choice = effort;
             key = apiKey;
             interval = requestInterval;
         }
@@ -124,15 +133,24 @@ public sealed class LlmClient : IDisposable
         if (wait > TimeSpan.Zero)
             await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
         var openAI = root == Configuration.OpenAI;
+        var router = IsOpenRouter(root);
+        var resolved = ResolveReasoning(root, model, choice);
+        var level = resolved switch
+        {
+            Reasoning.None => session != null ? "off" : "none",
+            Reasoning.Low => "low",
+            Reasoning.Medium => "medium",
+            Reasoning.High => "high",
+            _ => null,
+        };
         var payload = new
         {
             model,
             temperature = openAI ? (double?)null : 0.1,
-            reasoning_effort = openAI && model == "gpt-6-luna" ? "none" : null,
-            // A chat line needs no reasoning: measured on OpenRouter, reasoning models spent 215-1,255 tokens
-            // (7-14 s, some past the timeout) before a one-line answer, and 0.8-2.4 s with this off. Sent only to
-            // OpenRouter, whose API documents the switch; null is omitted, so other backends see no unknown field.
-            reasoning = IsOpenRouter(root) ? new { enabled = false } : null,
+            reasoning_effort = router ? null : level,
+            reasoning = router && level != null
+                ? (level == "none" ? (object)new { enabled = false } : new { effort = level })
+                : null,
             messages = new object[]
             {
                 new { role = "system", content = systemPrompt },
@@ -143,6 +161,8 @@ public sealed class LlmClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, CombineUrl(root, "chat/completions"));
         if (!string.IsNullOrWhiteSpace(key))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        if (session != null)
+            request.Headers.Add("CommandCode-Session-Id", session);
         request.Content = new StringContent(
             JsonSerializer.Serialize(payload, jsonOpts),
             Encoding.UTF8,
@@ -228,6 +248,22 @@ public sealed class LlmClient : IDisposable
             throw new InvalidOperationException("Set your API key first.");
 
         return TranslateAsync(model, SystemPrompt("English"), "Hello, nice to meet you!", cancellationToken);
+    }
+
+    internal static Reasoning ResolveReasoning(string root, string model, Reasoning choice)
+    {
+        if (choice is not (Reasoning.Auto or Reasoning.None)) return choice;
+        if (root == Configuration.CommandCode)
+        {
+            // These presets returned zero reasoning tokens with off. Inkling accepted off but still reasoned.
+            if (model is "tencent/hy4.1-flash" or "xiaomi/mimo-v2.6-flash" or "deepseek/deepseek-v4.1-flash")
+                return Reasoning.None;
+            if (Models.CommandCode.IndexOf(model) >= 0) return Reasoning.Low;
+        }
+        if (choice == Reasoning.None || IsOpenRouter(root) || (root == Configuration.OpenAI && model == "gpt-6-luna"))
+            return Reasoning.None;
+        // Preserve compatibility for unrecognised models and custom servers.
+        return Reasoning.ProviderDefault;
     }
 
     private static bool IsOpenRouter(string root) =>

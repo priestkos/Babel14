@@ -47,7 +47,7 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.Save();
 
         Llm = new LlmClient();
-        try { Llm.Configure(Configuration.ApiBaseUrl, Configuration.ApiKey); }
+        try { Llm.Configure(Configuration.ApiBaseUrl, Configuration.ApiKey, Configuration.Effort); }
         catch (ArgumentException ex) { Log.Warning($"Babel: {ex.Message} Update the Base URL in settings."); }
         ApplyRateLimit();
         // The memory is a cache file next to the config, not part of it: clearing it never touches settings.

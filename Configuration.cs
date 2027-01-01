@@ -7,6 +7,8 @@ using System.Collections.Generic;
 
 namespace Babel14;
 
+public enum Reasoning { Auto, None, Low, Medium, High, ProviderDefault }
+
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
@@ -48,7 +50,9 @@ public class Configuration : IPluginConfiguration
         _ => 2,
     };
 
-    public void ApplyBackend(string url, string model, string replacementKey, bool clearKey)
+    public Reasoning Effort { get; set; }
+
+    public void ApplyBackend(string url, string model, string replacementKey, bool clearKey, Reasoning effort = Reasoning.Auto)
     {
         var root = url.Trim().TrimEnd('/');
         LlmClient.ValidateBaseUrl(root);
@@ -56,12 +60,14 @@ public class Configuration : IPluginConfiguration
         var modelId = model.Trim();
         var replaceKey = !string.Equals(ApiBaseUrl?.TrimEnd('/'), root, StringComparison.Ordinal)
                          || clearKey || replacementKey.Length > 0;
-        if (replaceKey || modelId != Model)
+        if (!Enum.IsDefined(effort)) throw new ArgumentException("Select a reasoning level.");
+        if (replaceKey || modelId != Model || Effort != effort)
             TranslateIncoming = false;
         if (replaceKey)
             ApiKey = clearKey ? string.Empty : replacementKey.Trim();
         ApiBaseUrl = root;
         Model = modelId;
+        Effort = effort;
     }
 
     /// <summary>API key. Stored locally in plugin config.</summary>
@@ -138,6 +144,7 @@ public class Configuration : IPluginConfiguration
 
     public void Migrate()
     {
+        if (!Enum.IsDefined(Effort)) Effort = Reasoning.Auto;
         if (KnownLanguages == null || (Version < 3 && KnownLanguages.Count == 0))
             KnownLanguages = new() { Languages.DefaultKnown };
         if (Version < 2)

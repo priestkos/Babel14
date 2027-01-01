@@ -28,6 +28,104 @@ public class LlmRequestTests
         if (luna) Assert.Equal("none", effort.GetString());
     }
 
+    [Fact]
+    public async Task CommandSessionIsAnonymousStableAndScoped()
+    {
+        var h = new Capture();
+        using var llm = new LlmClient(h);
+        const string header = "CommandCode-Session-Id";
+        llm.Configure(Configuration.CommandCode + "/", "fixture-credential");
+        await llm.TestAsync("m");
+        Assert.True(h.Request!.Headers.Contains(header));
+        var id = Assert.Single(h.Request.Headers.GetValues(header));
+        Assert.True(Guid.TryParse(id, out _));
+        llm.Configure(Configuration.CommandCode, "fixture-credential");
+        await llm.TranslateAsync("m", "s", "hello");
+        Assert.Equal(id, Assert.Single(h.Request!.Headers.GetValues(header)));
+        llm.Configure("https://api.commandcode.ai.example.invalid/provider/v1", "");
+        await llm.TranslateAsync("m", "s", "hello");
+        Assert.False(h.Request!.Headers.Contains(header));
+        llm.Configure(Configuration.CommandCode, "another-fixture");
+        await llm.TestAsync("m");
+        Assert.NotEqual(id, Assert.Single(h.Request!.Headers.GetValues(header)));
+    }
+
+    [Fact]
+    public async Task CommandDefaultUsesLowWhenOffRejected()
+    {
+        var h = new Capture();
+        using var llm = new LlmClient(h);
+        llm.Configure(Configuration.CommandCode, "fixture-credential");
+        await llm.TestAsync("Qwen/Qwen3.7-Flash");
+        Assert.Contains("\"reasoning_effort\":\"low\"", h.Body);
+    }
+
+    [Theory]
+    [InlineData("tencent/hy4.1-flash")]
+    [InlineData("xiaomi/mimo-v2.6-flash")]
+    [InlineData("deepseek/deepseek-v4.1-flash")]
+    public async Task CommandDefaultsToOffWhereVerified(string model)
+    {
+        var h = new Capture();
+        using var llm = new LlmClient(h);
+        llm.Configure(Configuration.CommandCode, "fixture-credential");
+        await llm.TranslateAsync(model, "s", "hello");
+        Assert.Contains("\"reasoning_effort\":\"off\"", h.Body);
+    }
+
+    [Theory]
+    [InlineData(Configuration.Router, Reasoning.High, "high")]
+    [InlineData(Configuration.Router, Reasoning.ProviderDefault, null)]
+    [InlineData(Configuration.CommandCode, Reasoning.Medium, "medium")]
+    [InlineData(Configuration.CommandCode, Reasoning.ProviderDefault, null)]
+    [InlineData(Configuration.OpenAI, Reasoning.Low, "low")]
+    [InlineData(Configuration.OpenAI, Reasoning.ProviderDefault, null)]
+    [InlineData("https://custom.invalid/v1", Reasoning.None, "none")]
+    [InlineData("https://custom.invalid/v1", Reasoning.High, "high")]
+    public async Task AppliedEffortReachesConnectionTest(string root, Reasoning choice, string? expected)
+    {
+        var c = new Configuration();
+        c.ApplyBackend(root, "gpt-6-luna", "fixture-credential", false, choice);
+        var saved = System.Text.Json.JsonSerializer.Serialize(c);
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<Configuration>(saved)!;
+        Assert.Equal(choice, loaded.Effort);
+        var h = new Capture();
+        using var llm = new LlmClient(h);
+        llm.Configure(loaded.ApiBaseUrl, loaded.ApiKey, loaded.Effort);
+        await llm.TestAsync(loaded.Model);
+        using var json = System.Text.Json.JsonDocument.Parse(h.Body);
+        var body = json.RootElement;
+        Assert.Equal(root == Configuration.CommandCode, h.Request!.Headers.Contains("CommandCode-Session-Id"));
+        Assert.Equal(root == Configuration.Router && expected != null, body.TryGetProperty("reasoning", out var router));
+        Assert.Equal(root != Configuration.Router && expected != null, body.TryGetProperty("reasoning_effort", out var effort));
+        if (expected != null)
+            Assert.Equal(expected, root == Configuration.Router ? router.GetProperty("effort").GetString() : effort.GetString());
+    }
+
+    [Fact]
+    public void EffortChangeKeepsKeyAndPausesIncoming()
+    {
+        var c = new Configuration { ApiKey = "fixture", TranslateIncoming = true };
+        Assert.Equal(Reasoning.Auto, c.Effort);
+        c.ApplyBackend(c.ApiBaseUrl, c.Model, "", false, Reasoning.High);
+        Assert.Equal("fixture", c.ApiKey);
+        Assert.False(c.TranslateIncoming);
+        Assert.Throws<ArgumentException>(() => c.ApplyBackend(Configuration.CommandCode, "m", "", false, (Reasoning)999));
+        Assert.Equal(Reasoning.High, c.Effort);
+        Assert.Equal("fixture", c.ApiKey);
+        c.Effort = (Reasoning)999;
+        c.Migrate();
+        Assert.Equal(Reasoning.Auto, c.Effort);
+    }
+
+    [Theory]
+    [InlineData("Qwen/Qwen3.7-Flash", Reasoning.None, Reasoning.Low)]
+    [InlineData("thinkingmachines/inkling-2-mini", Reasoning.Auto, Reasoning.Low)]
+    [InlineData("manual", Reasoning.Auto, Reasoning.ProviderDefault)]
+    [InlineData("manual", Reasoning.None, Reasoning.None)]
+    public void CommandResolution(string model, Reasoning choice, Reasoning expected) =>
+        Assert.Equal(expected, LlmClient.ResolveReasoning(Configuration.CommandCode, model, choice));
+
     private sealed class Capture : HttpMessageHandler
     {
         public HttpRequestMessage? Request;

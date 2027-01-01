@@ -49,6 +49,8 @@ public sealed class BabelWindow : Window, IDisposable
     private bool testing;
     private bool customModel;
     private int provider = -1;
+    private int effortDraft;
+    private static readonly string[] EffortLabels = { "Auto", "None", "Low", "Medium", "High", "Provider default" };
     private string? modelBuffer;
     private bool clearKey;
 
@@ -573,10 +575,16 @@ public sealed class BabelWindow : Window, IDisposable
         if (!config.CanSave()) Kos.Callout("Could not load settings. Changes are temporary.", ImGuiColors.DalamudOrange);
         baseUrlBuffer ??= config.ApiBaseUrl ?? string.Empty;
         modelBuffer ??= config.Model ?? string.Empty;
-        if (provider < 0) provider = Configuration.ProviderIndex(baseUrlBuffer);
+        if (provider < 0)
+        {
+            provider = Configuration.ProviderIndex(baseUrlBuffer);
+            effortDraft = (int)config.Effort;
+        }
         var width = MathF.Max(100, ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize("Model slug     ").X);
         using (ImRaii.Disabled(testing))
         {
+            var previousRoot = baseUrlBuffer;
+            var previousModel = modelBuffer;
             ImGui.SetNextItemWidth(width);
             if (ImGui.Combo("Provider", ref provider, Configuration.Providers))
             {
@@ -614,6 +622,16 @@ public sealed class BabelWindow : Window, IDisposable
                 ImGui.InputText("Model slug", ref modelBuffer, 200);
                 if (provider is 1 or 3) Hint("Use a model that supports /chat/completions.");
             }
+            if (previousRoot != baseUrlBuffer || previousModel != modelBuffer)
+                effortDraft = (int)Reasoning.Auto;
+            ImGui.SetNextItemWidth(width);
+            ImGui.Combo("Reasoning", ref effortDraft, EffortLabels);
+            var draft = (Reasoning)effortDraft;
+            var effective = LlmClient.ResolveReasoning(baseUrlBuffer.Trim().TrimEnd('/'), modelBuffer.Trim(), draft);
+            if (effective != draft)
+                Hint(draft == Reasoning.None ? "None unavailable for this preset. Requesting Low."
+                    : $"Auto: {EffortLabels[(int)effective]}");
+            Hint("Models may ignore or reject levels. Provider default sends no reasoning option.");
             var same = baseUrlBuffer.Trim().TrimEnd('/') == (config.ApiBaseUrl ?? string.Empty).TrimEnd('/');
             if (same && !string.IsNullOrEmpty(config.ApiKey))
                 ImGui.Checkbox("Remove saved key", ref clearKey);
@@ -624,7 +642,7 @@ public sealed class BabelWindow : Window, IDisposable
                 ImGui.InputText("API key", ref apiKeyBuffer, 512, ImGuiInputTextFlags.Password);
             }
             Hint(same && !string.IsNullOrEmpty(config.ApiKey) ? "Leave blank to keep the saved key." : "Enter a key for this endpoint. Keys are not transferred.");
-            var pending = !same || config.Model != modelBuffer.Trim() || clearKey || apiKeyBuffer.Length > 0;
+            var pending = draft != config.Effort || !same || config.Model != modelBuffer.Trim() || clearKey || apiKeyBuffer.Length > 0;
             if (pending)
             {
                 testResult = string.Empty;
@@ -633,9 +651,9 @@ public sealed class BabelWindow : Window, IDisposable
                 {
                     try
                     {
-                        config.ApplyBackend(baseUrlBuffer, modelBuffer, apiKeyBuffer, clearKey);
+                        config.ApplyBackend(baseUrlBuffer, modelBuffer, apiKeyBuffer, clearKey, draft);
                         plugin.Translator.Requests.CancelPending();
-                        plugin.Llm.Configure(baseUrlBuffer.Trim(), config.ApiKey);
+                        plugin.Llm.Configure(baseUrlBuffer.Trim(), config.ApiKey, config.Effort);
                         dirty = true;
                         ResetDraft();
                     }
@@ -823,7 +841,7 @@ public sealed class BabelWindow : Window, IDisposable
             if (string.IsNullOrWhiteSpace(config.ApiKey))
                 throw new InvalidOperationException("Set your API key first.");
 
-            plugin.Llm.Configure(config.ApiBaseUrl, config.ApiKey);
+            plugin.Llm.Configure(config.ApiBaseUrl, config.ApiKey, config.Effort);
             var reply = await plugin.Llm.TestAsync(config.Model).ConfigureAwait(false);
             testResult = $"OK - model replied: {reply}";
         }
