@@ -36,10 +36,16 @@ public sealed class Models
         new("deepseek/deepseek-v4.1-flash", "DeepSeek V4.1 Flash - $0.15 / $0.60 per 1M off-peak"),
     });
 
+    public static readonly Models OpenAI = new(new Choice[]
+    {
+        new("gpt-6-luna", "GPT-6 Luna - $0.10 / $0.50 per 1M"),
+    });
+
     public static Models? ForProvider(int provider) => provider switch
     {
         0 => OpenRouter,
         1 => CommandCode,
+        3 => OpenAI,
         _ => null,
     };
 

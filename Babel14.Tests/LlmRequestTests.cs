@@ -8,6 +8,26 @@ namespace Babel14.Tests;
 /// <summary>What actually goes over the wire: URL, auth header and body.</summary>
 public class LlmRequestTests
 {
+    [Theory]
+    [InlineData("https://api.openai.com/v1/", "gpt-6-luna", true, true)]
+    [InlineData("https://api.openai.com/v1", "custom-model", true, false)]
+    [InlineData("https://other.invalid/v1", "gpt-6-luna", false, false)]
+    public async Task OpenAIRequestOptions(string root, string model, bool openAI, bool luna)
+    {
+        var h = new Capture();
+        using var llm = new LlmClient(h);
+        llm.Configure(root, "fixture-credential");
+        await llm.TranslateAsync(model, "s", "hello");
+        Assert.Equal(root.TrimEnd('/') + "/chat/completions", h.Request!.RequestUri!.ToString());
+        using var json = System.Text.Json.JsonDocument.Parse(h.Body);
+        var body = json.RootElement;
+        Assert.Equal(model, body.GetProperty("model").GetString());
+        Assert.False(body.TryGetProperty("reasoning", out _));
+        Assert.Equal(!openAI, body.TryGetProperty("temperature", out _));
+        Assert.Equal(luna, body.TryGetProperty("reasoning_effort", out var effort));
+        if (luna) Assert.Equal("none", effort.GetString());
+    }
+
     private sealed class Capture : HttpMessageHandler
     {
         public HttpRequestMessage? Request;

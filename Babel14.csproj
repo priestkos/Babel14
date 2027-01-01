@@ -14,7 +14,7 @@
     <Authors>PriestKos</Authors>
     <Name>Babel14</Name>
     <Punchline>Two-way chat translation powered by an LLM.</Punchline>
-    <Description>Translate chat with OpenRouter, Command Code or a custom endpoint. Use /babel for the main window and /babel hud for the independent translation overlay. Compose and copy replies without posting to chat. Includes tone selection, Japanese romaji, a phrasebook, translation memory, request pacing and an optional Discord Bridge relay.</Description>
+    <Description>Translate chat with OpenRouter, Command Code, OpenAI or a custom endpoint. Use /babel for the main window and /babel hud for the independent translation overlay. Compose and copy replies without posting to chat. Includes tone selection, Japanese romaji, a phrasebook, translation memory, request pacing and an optional Discord Bridge relay.</Description>
     <RepoUrl>https://github.com/priestkos/Babel14</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/priestkos/Babel14/main/images/icon.png</IconUrl>
     <Tags>chat;translation;utility</Tags>

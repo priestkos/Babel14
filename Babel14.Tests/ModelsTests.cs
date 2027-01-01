@@ -6,6 +6,23 @@ namespace Babel14.Tests;
 public class ModelsTests
 {
     [Fact]
+    public void OpenAIHasLunaAndManualEntry()
+    {
+        var index = Configuration.ProviderIndex("https://api.openai.com/v1/");
+        Assert.Equal("OpenAI", Configuration.Providers[index]);
+        Assert.Equal(2, Configuration.ProviderIndex("https://api.openai.com/v1/other"));
+        var list = Models.ForProvider(index)!;
+        Assert.Equal("gpt-6-luna", Assert.Single(list.All).Id);
+        Assert.Equal(2, list.Labels.Length);
+        Assert.StartsWith("GPT-6 Luna", list.Labels[0]);
+        Assert.StartsWith("Custom", list.Labels[1]);
+        var manual = false;
+        Assert.Equal(0, list.Pick("gpt-6-luna", ref manual));
+        Assert.Equal(1, list.Pick("another-model", ref manual));
+        Assert.Equal(1, list.Pick("gpt-6-luna", ref manual));
+    }
+
+    [Fact]
     public void ManualEditingSurvivesAPresetPrefix()
     {
         var manual = false;

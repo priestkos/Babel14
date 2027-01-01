@@ -123,10 +123,12 @@ public sealed class LlmClient : IDisposable
         var wait = Pacer.Reserve(interval);
         if (wait > TimeSpan.Zero)
             await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+        var openAI = root == Configuration.OpenAI;
         var payload = new
         {
             model,
-            temperature = 0.1,
+            temperature = openAI ? (double?)null : 0.1,
+            reasoning_effort = openAI && model == "gpt-6-luna" ? "none" : null,
             // A chat line needs no reasoning: measured on OpenRouter, reasoning models spent 215-1,255 tokens
             // (7-14 s, some past the timeout) before a one-line answer, and 0.8-2.4 s with this off. Sent only to
             // OpenRouter, whose API documents the switch; null is omitted, so other backends see no unknown field.

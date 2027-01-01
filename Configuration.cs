@@ -37,12 +37,14 @@ public class Configuration : IPluginConfiguration
 
     public const string Router = "https://openrouter.ai/api/v1";
     public const string CommandCode = "https://api.commandcode.ai/provider/v1";
-    public static readonly string[] Providers = { "OpenRouter", "Command Code", "Custom" };
+    public const string OpenAI = "https://api.openai.com/v1";
+    public static readonly string[] Providers = { "OpenRouter", "Command Code", "Custom", "OpenAI" };
 
     public static int ProviderIndex(string? url) => url?.TrimEnd('/') switch
     {
         Router => 0,
         CommandCode => 1,
+        OpenAI => 3,
         _ => 2,
     };
 

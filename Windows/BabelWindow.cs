@@ -580,7 +580,7 @@ public sealed class BabelWindow : Window, IDisposable
             ImGui.SetNextItemWidth(width);
             if (ImGui.Combo("Provider", ref provider, Configuration.Providers))
             {
-                baseUrlBuffer = provider switch { 0 => Configuration.Router, 1 => Configuration.CommandCode, _ => string.Empty };
+                baseUrlBuffer = provider switch { 0 => Configuration.Router, 1 => Configuration.CommandCode, 3 => Configuration.OpenAI, _ => string.Empty };
                 modelBuffer = Models.ForProvider(provider)?.All[0].Id ?? string.Empty;
                 apiKeyBuffer = testResult = baseUrlError = string.Empty;
                 customModel = clearKey = false;
@@ -612,7 +612,7 @@ public sealed class BabelWindow : Window, IDisposable
             {
                 ImGui.SetNextItemWidth(width);
                 ImGui.InputText("Model slug", ref modelBuffer, 200);
-                if (provider == 1) Hint("Use a Command Code model that supports /chat/completions.");
+                if (provider is 1 or 3) Hint("Use a model that supports /chat/completions.");
             }
             var same = baseUrlBuffer.Trim().TrimEnd('/') == (config.ApiBaseUrl ?? string.Empty).TrimEnd('/');
             if (same && !string.IsNullOrEmpty(config.ApiKey))
